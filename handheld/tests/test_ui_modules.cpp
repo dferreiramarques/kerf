@@ -506,7 +506,8 @@ KTEST (Config, round_trips_every_setting)
     c.recordInput = "usb:0644:805f@1-1.2#2";                 // a '#' is part of the name of an input
     c.recordChannels = "3+4  stereo";                        // two spaces, as the Record screen writes it
     c.lastDir = "C:\\Users\\Studio\\M\xC3\xBAsica #1";
-    c.projects = false;
+    c.projects = true;                                       // the autosave, off by default
+    c.powerSave = false;
 
     const auto back = Config::parse (c.serialize());
     EXPECT_NEAR (back.masterVolume, 0.35, 1e-6);
@@ -527,7 +528,8 @@ KTEST (Config, round_trips_every_setting)
     EXPECT (back.recordInput == c.recordInput);
     EXPECT (back.recordChannels == c.recordChannels);
     EXPECT (back.lastDir == c.lastDir);
-    EXPECT (! back.projects);
+    EXPECT (back.projects);
+    EXPECT (! back.powerSave);
 
     // Nothing is written that the defaults would not give back.
     const Config fresh = Config::parse ("");
@@ -535,31 +537,47 @@ KTEST (Config, round_trips_every_setting)
     EXPECT_EQ (fresh.recordLimit, 180);
     EXPECT_EQ (fresh.recordGainDb, 0);
     EXPECT (fresh.recordInput.empty() && fresh.recordChannels.empty());
-    EXPECT (fresh.projects);
+    EXPECT (! fresh.projects);
+    EXPECT (fresh.powerSave);
 }
 
-KTEST (Config, projects_are_on_unless_the_file_says_otherwise)
+KTEST (Config, the_autosave_is_off_unless_the_file_says_otherwise)
 {
-    EXPECT (Config::parse ("").projects);
+    EXPECT (! Config::parse ("").projects);
 
     for (const char* off : { "0", "off", "no", "false" })
-        EXPECT (! Config::parse (std::string ("projects = ") + off + "\n").projects);
+        EXPECT (! Config::parse (std::string ("autosave = ") + off + "\n").projects);
 
     for (const char* on : { "1", "on", "yes", "true" })
-        EXPECT (Config::parse (std::string ("projects = ") + on + "\n").projects);
+        EXPECT (Config::parse (std::string ("autosave = ") + on + "\n").projects);
 
     // A value that is not a switch is ignored, as with every other setting.
-    EXPECT (Config::parse ("projects = maybe\n").projects);
-    EXPECT (Config::parse ("projects =\n").projects);
-    EXPECT (! Config::parse ("master_volume = 0.5\nprojects = 0\nnote_offset = 40\n").projects);
+    EXPECT (! Config::parse ("autosave = maybe\n").projects);
+    EXPECT (! Config::parse ("autosave =\n").projects);
+    EXPECT (Config::parse ("master_volume = 0.5\nautosave = 1\nnote_offset = 40\n").projects);
+
+    // The key of 0.4.0 ("projects") is not read any more: the autosave stays off.
+    EXPECT (! Config::parse ("projects = 1\n").projects);
 
     // The file says what the switch is for, and what it was set to.
     Config c;
-    EXPECT (c.serialize().find ("projects = 1") != std::string::npos);
+    EXPECT (c.serialize().find ("autosave = 0") != std::string::npos);
     EXPECT (c.serialize().find (".kerf") != std::string::npos);
-    c.projects = false;
-    EXPECT (c.serialize().find ("projects = 0") != std::string::npos);
-    EXPECT (c.serialize().find ("projects = 1") == std::string::npos);
+    c.projects = true;
+    EXPECT (c.serialize().find ("autosave = 1") != std::string::npos);
+    EXPECT (c.serialize().find ("autosave = 0") == std::string::npos);
+}
+
+KTEST (Config, power_save_is_on_unless_the_file_says_otherwise)
+{
+    EXPECT (Config::parse ("").powerSave);
+    EXPECT (! Config::parse ("power_save = 0\n").powerSave);
+    EXPECT (Config::parse ("power_save = maybe\n").powerSave);
+
+    Config c;
+    EXPECT (c.serialize().find ("power_save = 1") != std::string::npos);
+    c.powerSave = false;
+    EXPECT (c.serialize().find ("power_save = 0") != std::string::npos);
 }
 
 KTEST (Config, the_recording_settings_are_range_checked_and_the_names_stay_on_one_line)

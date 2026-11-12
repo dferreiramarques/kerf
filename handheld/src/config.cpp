@@ -87,6 +87,7 @@ namespace kerf::ui
         o << "deadzone = " << deadzone << "\n";
         o << "fullscreen = " << (fullscreen ? 1 : 0) << "\n";
         o << "window_scale = " << windowScale << "\n";
+        o << "power_save = " << (powerSave ? 1 : 0) << "   # 1 = fewer frames when nothing moves, unchanged frames not sent to the screen (saves battery)\n";
         o << "joy_axis_lx = " << joyAxis[0] << "\n";
         o << "joy_axis_ly = " << joyAxis[1] << "\n";
         o << "joy_axis_rx = " << joyAxis[2] << "\n";
@@ -144,6 +145,7 @@ namespace kerf::ui
             else if (key == "deadzone" && parseFloat (value, f)) c.deadzone = f;
             else if (key == "fullscreen" && parseBool (value, b)) c.fullscreen = b;
             else if (key == "window_scale" && parseInt (value, i)) c.windowScale = i;
+            else if (key == "power_save" && parseBool (value, b)) c.powerSave = b;
             else if (key == "joy_axis_lx" && parseInt (value, i)) c.joyAxis[0] = i;
             else if (key == "joy_axis_ly" && parseInt (value, i)) c.joyAxis[1] = i;
             else if (key == "joy_axis_rx" && parseInt (value, i)) c.joyAxis[2] = i;
@@ -179,11 +181,37 @@ namespace kerf::ui
 
     bool Config::save (const std::filesystem::path& file) const
     {
-        std::ofstream out (file, std::ios::binary | std::ios::trunc);
-        if (! out)
-            return false;
+        // Written next to it and renamed over it, so a battery that dies half way through leaves the
+        // old settings rather than an empty file.
+        std::filesystem::path part = file;
+        part += ".tmp";
 
-        out << serialize();
-        return (bool) out;
+        {
+            std::ofstream out (part, std::ios::binary | std::ios::trunc);
+            if (! out)
+                return false;
+
+            out << serialize();
+            out.flush();
+
+            if (! out)
+            {
+                out.close();
+                std::error_code ec;
+                std::filesystem::remove (part, ec);
+                return false;
+            }
+        }
+
+        std::error_code ec;
+        std::filesystem::rename (part, file, ec);
+
+        if (ec)
+        {
+            std::filesystem::remove (part, ec);
+            return false;
+        }
+
+        return true;
     }
 }

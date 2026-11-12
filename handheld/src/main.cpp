@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -384,6 +385,79 @@ namespace
         return true;
     }
 
+    // ------------------------------------------------------------------------------ power save
+    //
+    // A handheld spends most of its time showing a screen that does not change. With power_save on
+    // (kerf.cfg, the default), the host:
+    //  - draws 60 frames a second only while something moves (a button, a stick, sound playing, a
+    //    load); 30 while the Record page listens (its meters); 15 after two quiet seconds;
+    //  - sends a frame to the screen only when its pixels differ from the last one sent;
+    //  - between quiet frames, looks at the input every 10 ms, so a press is answered at once.
+
+    constexpr double kActiveFps = 60.0;
+    constexpr double kListeningFps = 30.0;
+    constexpr double kQuietFps = 15.0;
+    constexpr double kQuietAfterSeconds = 2.0;
+
+    // Something in SDL's queue that should end a quiet wait: anything but a stick resting inside its
+    // dead zone (an analog stick that is not touched may still report tiny movements).
+    bool wakeEventQueued (float deadzone)
+    {
+        SDL_Event events[32];
+        SDL_PumpEvents();
+        const int n = SDL_PeepEvents (events, 32, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+
+        if (n >= 32)
+            return true;
+
+        const int still = (int) (deadzone * 32767.0f);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const SDL_Event& e = events[i];
+
+            if (e.type == SDL_CONTROLLERAXISMOTION)
+            {
+                if (std::abs ((int) e.caxis.value) > still)
+                    return true;
+            }
+            else if (e.type == SDL_JOYAXISMOTION)
+            {
+                if (std::abs ((int) e.jaxis.value) > still)
+                    return true;
+            }
+            else if (e.type == SDL_MOUSEMOTION)
+            {
+                // not input Kerf uses
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether the person is doing something this frame (a key, a button, a stick out of its dead zone).
+    bool padBusy (const Pad& pad, float deadzone)
+    {
+        if (pad.anyInput || ! pad.piano.empty() || ! pad.commands.empty() || ! pad.droppedFiles.empty())
+            return true;
+
+        for (int i = 0; i < kBtnCount; ++i)
+            if (pad.down[i])
+                return true;
+
+        const float sticks[4] = { pad.lx, pad.ly, pad.rx, pad.ry };
+
+        for (const float v : sticks)
+            if (std::fabs (v) > deadzone)
+                return true;
+
+        return false;
+    }
+
     fs::path startFolder (const fs::path& baseDir)
     {
         std::error_code ec;
@@ -507,12 +581,24 @@ namespace
                 logLine (sounding ? "Playing: muOS idle (dim, mute, sleep) held off" : "Stopped: muOS idle allowed again");
         };
 
+        // Power save (see above). Scripts keep the fixed 60 frames a second, so a run is always the same.
+        const bool powerSave = cfg.powerSave && ! runner;
+        std::vector<uint32_t> shown;            // the pixels last sent to the screen
+        bool mustPresent = true;                // the window was uncovered, resized, ...: send the next frame whatever it holds
+        double quietSince = (double) SDL_GetPerformanceCounter() / (double) freq;   // when something last moved (seconds)
+        unsigned long long lastMidi = midi.messageCount();
+        double fps = kActiveFps;
+
+        if (powerSave)
+            logLine ("power save on: fewer frames when nothing moves (power_save = 0 in kerf.cfg turns it off)");
+
         auto setFullscreen = [&] (bool on)
         {
             isFullscreen = on;
             cfg.fullscreen = on;
             SDL_SetWindowFullscreen (video.window, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
             SDL_ShowCursor (on ? SDL_DISABLE : SDL_ENABLE);
+            mustPresent = true;
         };
 
         while (! app.wantsQuit())
@@ -523,6 +609,9 @@ namespace
 
             while (SDL_PollEvent (&e))
             {
+                if (e.type == SDL_WINDOWEVENT || e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET)
+                    mustPresent = true;
+
                 // Window-level keys belong to the host, not to the application.
                 if (e.type == SDL_KEYDOWN && e.key.repeat == 0)
                 {
@@ -570,10 +659,29 @@ namespace
             if (runner)
                 runner->afterFrame (canvas);
 
-            SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
-            SDL_RenderClear (video.renderer);
-            SDL_RenderCopy (video.renderer, video.texture, nullptr, nullptr);
-            SDL_RenderPresent (video.renderer);
+            // An unchanged frame is not sent: no texture upload, no GPU work, no wait for the display.
+            const size_t pixelCount = (size_t) kScreenW * (size_t) kScreenH;
+            bool present = true;
+
+            if (powerSave)
+            {
+                const bool same = ! mustPresent && shown.size() == pixelCount
+                                  && std::memcmp (shown.data(), canvas.pixels(), pixelCount * sizeof (uint32_t)) == 0;
+
+                if (same)
+                    present = false;
+                else
+                    shown.assign (canvas.pixels(), canvas.pixels() + pixelCount);
+            }
+
+            if (present)
+            {
+                SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
+                SDL_RenderClear (video.renderer);
+                SDL_RenderCopy (video.renderer, video.texture, nullptr, nullptr);
+                SDL_RenderPresent (video.renderer);
+                mustPresent = false;
+            }
 
             ++frame;
 
@@ -583,12 +691,60 @@ namespace
             if (runner && runner->finished())
                 break;
 
-            // Hold 60 frames per second even when the display has no vertical sync.
-            const double spent = (double) (SDL_GetPerformanceCounter() - frameStart) / (double) freq;
-            const double target = 1.0 / 60.0;
+            // How fast the next frame comes.
+            if (powerSave)
+            {
+                const double seconds = (double) SDL_GetPerformanceCounter() / (double) freq;
+                Engine::Playhead heads[1];
+                const auto midiCount = midi.messageCount();
+                const auto phase = app.recording().phase();
+                const bool moving = padBusy (pad, cfg.deadzone) || midiCount != lastMidi || app.isLoading()
+                                    || app.screen() == Screen::inputTest                     // shows the raw sticks live
+                                    || engine->sequencer().isPlaying() || engine->copyPlayheads (heads, 1) > 0
+                                    || phase == RecordSession::Phase::recording;
+                lastMidi = midiCount;
 
-            if (spent < target - 0.0015)
-                SDL_Delay ((Uint32) ((target - spent) * 1000.0));
+                if (moving)
+                    quietSince = seconds;
+
+                if (seconds - quietSince < kQuietAfterSeconds)
+                    fps = kActiveFps;
+                else if (app.screen() == Screen::record && (app.recording().active() || phase != RecordSession::Phase::idle))
+                    fps = kListeningFps;
+                else
+                    fps = kQuietFps;
+            }
+
+            const double target = 1.0 / fps;
+            const double spent = (double) (SDL_GetPerformanceCounter() - frameStart) / (double) freq;
+
+            if (fps >= kActiveFps)
+            {
+                // Hold 60 frames per second even when the display has no vertical sync (or the frame was not sent).
+                if (spent < target - 0.0015)
+                    SDL_Delay ((Uint32) ((target - spent) * 1000.0));
+            }
+            else
+            {
+                // A quiet frame: wait for the next one in short naps, and stop waiting as soon as a
+                // button, a key or a stick asks for attention. (SDL_WaitEventTimeout is not used: with
+                // a pad open, SDL 2 checks it every millisecond, which costs more than this.)
+                for (;;)
+                {
+                    const double left = target - (double) (SDL_GetPerformanceCounter() - frameStart) / (double) freq;
+
+                    if (left < 0.0015)
+                        break;
+
+                    SDL_Delay ((Uint32) std::min (10.0, left * 1000.0));
+
+                    if (wakeEventQueued (cfg.deadzone))
+                    {
+                        quietSince = (double) SDL_GetPerformanceCounter() / (double) freq;
+                        break;
+                    }
+                }
+            }
         }
 
         if (runner && runner->failures() > 0)

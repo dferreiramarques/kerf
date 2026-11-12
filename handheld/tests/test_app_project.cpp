@@ -81,8 +81,8 @@ namespace
     std::string shownTag (const Canvas& c)
     {
         struct Kind { const char* name; uint32_t colour; };
-        const Kind kinds[] = { { "SAVED", theme::ok }, { "EDITED", rgb (234, 179, 8) }, { "SAVE OFF", theme::textDim },
-                               { "NO SAVE", theme::danger }, { "OUT", theme::textFaint } };
+        const Kind kinds[] = { { "SAVED", theme::ok }, { "AUTOSAVED", theme::ok }, { "EDITED", rgb (234, 179, 8) },
+                               { "UNSAVED", rgb (234, 179, 8) }, { "NO SAVE", theme::danger }, { "OUT", theme::textFaint } };
         std::string found;
 
         for (const auto& k : kinds)
@@ -150,7 +150,7 @@ namespace
         return false;
     }
 
-    // What the "Projects" row of the settings says on the right (the row is the selected one, so its value is in the brand's colour).
+    // What the "Autosave" row of the settings says on the right (the row is the selected one, so its value is in the brand's colour).
     bool settingShows (const Canvas& c, const std::string& word)
     {
         return showsWord (c, word, theme::brandHi, 2, 300, 20, 540, 460);
@@ -297,13 +297,13 @@ namespace
 
         ProjectKeeper::Tag tag() const { return app->project().tag(); }
 
-        // Start, down to "Settings...", A, down to "Projects" (the menus are the same in the tests as on the device).
+        // Start, down to "Settings...", A, down to "Autosave" (the menus are the same in the tests as on the device).
         void openSettingsAtProjects()
         {
             tap (Btn::Start);
-            tapTimes (Btn::Down, 9);                  // the slicer's menu: Settings... is the tenth
+            tapTimes (Btn::Down, 12);                 // the slicer's menu: Settings... is the thirteenth
             tap (Btn::A);
-            tapTimes (Btn::Down, 8);                  // Projects is the ninth of the settings
+            tapTimes (Btn::Down, 8);                  // Autosave is the ninth of the settings
             EXPECT (app->screen() == Screen::settings);
         }
     };
@@ -383,7 +383,7 @@ KTEST (AppProject, the_work_comes_back_when_the_sample_is_loaded_in_another_run)
     EXPECT_EQ (again.engine.sequencer().length(), 12);
     EXPECT_EQ (again.engine.sequencer().scene(), 3);
     EXPECT (again.tag() == ProjectKeeper::Tag::saved);
-    EXPECT_TEXT (shownTag (again.canvas), std::string ("SAVED"));
+    EXPECT_TEXT (shownTag (again.canvas), std::string ("AUTOSAVED"));
     EXPECT (again.app->screen() == Screen::editor);
     EXPECT_EQ (again.logged ("project: restored clicks.wav.kerf"), 1);
 
@@ -441,7 +441,7 @@ KTEST (AppProject, a_sample_loaded_while_projects_are_off_is_not_looked_at)
     EXPECT (off.toastHas ("Loaded. Press"));
     EXPECT_EQ (off.engine.slices().size(), 0);
     EXPECT (off.tag() == ProjectKeeper::Tag::off);
-    EXPECT_TEXT (shownTag (off.canvas), std::string ("SAVE OFF"));
+    EXPECT_TEXT (shownTag (off.canvas), std::string ("OUT"));       // the autosave off is the usual state: nothing to say
 
     off.tap (Btn::X);
     off.seconds (30.0);
@@ -471,7 +471,7 @@ KTEST (AppProject, an_edit_is_saved_a_moment_later_and_the_header_follows)
 
     s.seconds (0.6);                                    // a second and a half
     EXPECT (s.tag() == ProjectKeeper::Tag::saved);
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVED"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("AUTOSAVED"));
     EXPECT (dir.has ("clicks.wav.kerf"));
     EXPECT_EQ (s.logged ("project: saved clicks.wav.kerf (1 slices"), 1);
     EXPECT_EQ (dir.names().size(), (std::size_t) 2);
@@ -501,7 +501,7 @@ KTEST (AppProject, the_sequencer_page_work_is_saved_too)
     EXPECT_TEXT (shownTag (s.canvas), std::string ("EDITED"));         // the header is the same on this page
 
     s.seconds (2.0);
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVED"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("AUTOSAVED"));
     EXPECT (store::read (dir / "clicks.wav.kerf").project.grid.bits[0][0] == 1);
 }
 
@@ -600,7 +600,7 @@ KTEST (AppProject, the_settings_switch_stops_the_saving_and_starts_it_again)
 
     s.tap (Btn::Right);                                 // off
     EXPECT (! s.cfg.projects);
-    EXPECT (s.toastHas ("Projects off"));
+    EXPECT (s.toastHas ("Autosave off"));
     EXPECT (s.tag() == ProjectKeeper::Tag::off);
     EXPECT (settingShows (s.canvas, "off"));            // ... and after the switch
     EXPECT (! settingShows (s.canvas, "on"));
@@ -608,7 +608,7 @@ KTEST (AppProject, the_settings_switch_stops_the_saving_and_starts_it_again)
     s.tap (Btn::B);                                     // back to the menu
     s.tap (Btn::B);                                     // and to the slicer
     EXPECT (s.app->screen() == Screen::editor);
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVE OFF"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("UNSAVED"));     // edited, and with the autosave off nothing keeps it
 
     s.seconds (30.0);
     EXPECT (! dir.has ("clicks.wav.kerf"));             // nothing is saved while it is off
@@ -618,13 +618,13 @@ KTEST (AppProject, the_settings_switch_stops_the_saving_and_starts_it_again)
     s.tap (Btn::Left);                                  // on again (the switch flips either way)
     EXPECT (s.cfg.projects);
     EXPECT (settingShows (s.canvas, "on"));
-    EXPECT (s.toastHas ("Projects on"));
+    EXPECT (s.toastHas ("Autosave on"));
     EXPECT (! s.toastHas ("next sample"));              // this sample was opened with it on, so it takes hold at once
     s.tap (Btn::B);
     s.tap (Btn::B);
 
     s.seconds (2.0);
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVED"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("AUTOSAVED"));
     EXPECT (dir.has ("clicks.wav.kerf"));
 }
 
@@ -648,7 +648,7 @@ KTEST (AppProject, switching_on_does_not_reach_a_sample_opened_without_it)
 
     s.seconds (30.0);
     EXPECT (! dir.has ("clicks.wav.kerf"));
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVE OFF"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("UNSAVED"));     // edited, and with the autosave off nothing keeps it
 
     s.load ("clicks.wav");                              // the next time it is opened
     s.tap (Btn::X);
@@ -660,12 +660,12 @@ KTEST (AppProject, the_setting_is_a_key_of_the_configuration_file)
 {
     TempFolder dir;
     Config c;
-    EXPECT (c.projects);                                // on, unless the person says otherwise
+    EXPECT (! c.projects);                              // off, unless the person says otherwise (projects are saved by hand)
 
     c.projects = false;
     const fs::path file = dir / "kerf.cfg";
     EXPECT (c.save (file));
-    EXPECT (dir.read ("kerf.cfg").find ("projects = 0") != std::string::npos);
+    EXPECT (dir.read ("kerf.cfg").find ("autosave = 0") != std::string::npos);
 
     const Config loaded = Config::load (file);
     EXPECT (! loaded.projects);
@@ -686,7 +686,7 @@ KTEST (AppProject, a_project_for_another_length_of_audio_is_said_so_and_set_asid
 
     Session s (dir);
     s.load ("clicks.wav");
-    EXPECT (s.toastHas ("Old project does not fit this sample"));
+    EXPECT (s.toastHas ("Old autosave does not fit this sample"));
     EXPECT_EQ (s.engine.slices().size(), 0);
     EXPECT (s.tag() == ProjectKeeper::Tag::none);
     s.seconds (10.0);
@@ -707,7 +707,7 @@ KTEST (AppProject, a_damaged_project_is_said_so_and_set_aside_at_the_first_save)
 
     Session s (dir);
     s.load ("clicks.wav");
-    EXPECT (s.toastHas ("Project file is damaged - not used"));
+    EXPECT (s.toastHas ("Autosave file is damaged - not used"));
     EXPECT (s.tag() == ProjectKeeper::Tag::none);
 
     s.tap (Btn::X);
@@ -725,7 +725,7 @@ KTEST (AppProject, a_project_from_a_newer_kerf_is_said_so_and_never_touched)
 
     Session s (dir);
     s.load ("clicks.wav");
-    EXPECT (s.toastHas ("Project from a newer Kerf - not used"));
+    EXPECT (s.toastHas ("Autosave from a newer Kerf - not used"));
     EXPECT (s.tag() == ProjectKeeper::Tag::problem);
     EXPECT_TEXT (shownTag (s.canvas), std::string ("NO SAVE"));
 
@@ -757,7 +757,7 @@ KTEST (AppProject, when_the_disk_will_not_take_it_the_person_is_told_and_the_sav
     s.seconds (6.0);                                    // five seconds later it tries again
 
     EXPECT (s.tag() == ProjectKeeper::Tag::saved);
-    EXPECT_TEXT (shownTag (s.canvas), std::string ("SAVED"));
+    EXPECT_TEXT (shownTag (s.canvas), std::string ("AUTOSAVED"));
     EXPECT (dir.has ("clicks.wav.kerf"));
 }
 
@@ -858,7 +858,7 @@ KTEST (AppProject, a_project_that_is_made_shows_in_the_library_without_looking_t
     EXPECT (dir.has ("clicks.wav.kerf"));
 
     s.tap (Btn::Start);
-    s.tap (Btn::Down);                                  // Record sample...
+    s.tapTimes (Btn::Down, 4);                          // Record sample... (after Save project, Save as new project, Load project..., Load sample...)
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::record);
     s.select();                                         // and the library again: the page, not a new look at the folder
@@ -878,6 +878,7 @@ KTEST (AppProject, the_library_keeps_its_place_when_a_project_is_made_while_it_i
     s.tap (Btn::X);                                     // a slice: its project is made 1.5 s from now
 
     s.tap (Btn::Start);                                 // Load sample...: the library opens on the first sample
+    s.tapTimes (Btn::Down, 3);
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::browser);
     s.tap (Btn::Down);
@@ -907,6 +908,7 @@ KTEST (AppProject, the_library_stays_on_its_row_when_the_sample_it_was_on_leaves
     s.tap (Btn::X);                                     // a slice: its project is made 1.5 s from now
 
     s.tap (Btn::Start);                                 // Load sample...: the library opens on the first sample
+    s.tapTimes (Btn::Down, 3);
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::browser);
     s.tapTimes (Btn::Down, 2);
@@ -936,6 +938,7 @@ KTEST (AppProject, the_library_is_not_left_past_its_end_when_the_last_sample_lea
     s.tap (Btn::X);
 
     s.tap (Btn::Start);
+    s.tapTimes (Btn::Down, 3);                          // Load sample...
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::browser);
     s.tapTimes (Btn::Down, 2);                          // c-third.wav, the last row
@@ -958,7 +961,7 @@ KTEST (AppProject, the_library_is_not_left_past_its_end_when_the_last_sample_lea
 
     // The library, by the other way in (the page behind REC, which does not read the folder again): A on the row it is on loads that sample.
     s.tap (Btn::Start);
-    s.tap (Btn::Down);                                  // Record sample...
+    s.tapTimes (Btn::Down, 4);                          // Record sample... (after Save project, Save as new project, Load project..., Load sample...)
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::record);
     s.select();
@@ -1044,7 +1047,7 @@ KTEST (AppProject, a_project_made_by_the_save_before_the_next_sample_shows_in_th
     EXPECT (! dir.has ("other.wav.kerf"));
 
     s.tap (Btn::Start);
-    s.tap (Btn::Down);                                  // Record sample...
+    s.tapTimes (Btn::Down, 4);                          // Record sample... (after Save project, Save as new project, Load project..., Load sample...)
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::record);
     s.select();                                         // the library again: the page, not a new look at the folder
@@ -1117,7 +1120,7 @@ KTEST (AppProject, nothing_is_written_while_a_take_is_in_hand)
     EXPECT (s.tag() == ProjectKeeper::Tag::edited);
 
     s.tap (Btn::Start);
-    s.tap (Btn::Down);                                  // Record sample...
+    s.tapTimes (Btn::Down, 4);                          // Record sample... (after Save project, Save as new project, Load project..., Load sample...)
     s.tap (Btn::A);
     EXPECT (s.app->screen() == Screen::record);
     s.frames (2);

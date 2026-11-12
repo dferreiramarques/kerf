@@ -76,6 +76,14 @@ namespace kerf::ui::ProjectStore
         bool readFile (const fs::path& file, std::string& bytes, std::string& error)
         {
             std::error_code ec;
+
+            // A folder is not read as a file (on Windows, file_size of a folder does not fail).
+            if (fs::exists (file, ec) && ! fs::is_regular_file (file, ec))
+            {
+                error = "cannot read " + nameOf (file) + " (not a file)";
+                return false;
+            }
+
             const auto size = fs::file_size (file, ec);
 
             if (ec)

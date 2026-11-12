@@ -175,7 +175,14 @@ namespace kerf::ui
             const char* label = "OUT";
             uint32_t color = textFaint;
 
-            switch (workTag())
+            WorkTag tag = workTag();
+
+            // Work that has no project file but is kept by the autosave is not "unsaved": the autosave
+            // says how it stands (EDITED, AUTOSAVED, or NO SAVE when the disk will not take it).
+            if (tag == WorkTag::unsaved && project_.tag() != ProjectKeeper::Tag::off && project_.tag() != ProjectKeeper::Tag::none)
+                tag = WorkTag::none;
+
+            switch (tag)
             {
                 case WorkTag::saved:   label = "SAVED";   color = ok; break;
                 case WorkTag::edited:  label = "EDITED";  color = rgb (234, 179, 8); break;

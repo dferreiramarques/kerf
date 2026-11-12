@@ -44,6 +44,7 @@ namespace kerf::ui
         // display
         bool fullscreen = false;
         int windowScale = 2;         // desktop window size = 640x480 times this
+        bool powerSave = true;       // draw less often when nothing moves and skip unchanged frames (battery)
 
         // files
         bool projects = false;       // autosave (the "autosave" key): keep the work on each sample in name.wav.kerf next to it, without being asked. Off: projects are saved and loaded by hand

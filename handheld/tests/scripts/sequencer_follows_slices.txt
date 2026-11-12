@@ -135,8 +135,11 @@ expect slices 16
 expect cells 3
 expect cell 12 1 on
 
-# Start > "Clear all slices" (6th entry).
+# Start > "Clear all slices" (9th entry).
 press Start
+press Down
+press Down
+press Down
 press Down
 press Down
 press Down

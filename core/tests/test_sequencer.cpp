@@ -798,7 +798,7 @@ KTEST (EngineSequencer, editing_everything_while_it_runs_does_not_crash)
         r.e.collectGarbage();
         (void) seq.currentStep();
         (void) seq.activeScene();
-        std::this_thread::sleep_for (std::chrono::microseconds (200));
+        std::this_thread::yield();   // not a sleep: on Windows the shortest sleep is a millisecond or more, and the loop must turn over 100 times
         ++i;
     }
 

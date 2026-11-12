@@ -215,7 +215,8 @@ namespace
         // Kerf starts on the Record page: this lets the first input start (and comes back from the library with Select).
         void enter()
         {
-            if (app->screen() == Screen::browser)
+            // From the library: Select goes on to the library of projects, and then round to REC.
+            for (int i = 0; i < 2 && (app->screen() == Screen::browser || app->screen() == Screen::projects); ++i)
                 select();
 
             frames (2);
@@ -301,7 +302,10 @@ KTEST (RecordScreen, Kerf_starts_on_it_and_Select_flips_it_with_the_library)
     r.tap (Btn::Y);                                 // Y does nothing in the library any more
     EXPECT (r.app->screen() == Screen::browser);
 
-    r.select();                                     // and the other way round
+    r.select();                                     // then the library of projects ...
+    EXPECT (r.app->screen() == Screen::projects);
+    EXPECT (! r.hub.isOpen());
+    r.select();                                     // ... and round to the start
     EXPECT (r.app->screen() == Screen::record);
     EXPECT (r.app->recording().active() && r.hub.isOpen());
     r.select (true);                                // from the keyboard too (the 3 key)
@@ -341,6 +345,7 @@ KTEST (RecordScreen, the_menu_before_there_is_a_sample_has_settings_help_the_inp
     r.tap (Btn::Start);
     EXPECT (r.app->screen() == Screen::menu);
 
+    r.tap (Btn::Down);                              // (Load project... comes first)
     r.tap (Btn::A);                                 // Settings
     EXPECT (r.app->screen() == Screen::settings);
     r.tap (Btn::B);
@@ -356,6 +361,7 @@ KTEST (RecordScreen, the_menu_before_there_is_a_sample_has_settings_help_the_inp
     r.tap (Btn::Start);
     r.tap (Btn::Down);
     r.tap (Btn::Down);
+    r.tap (Btn::Down);
     r.tap (Btn::A);                                 // Input test
     EXPECT (r.app->screen() == Screen::inputTest);
     r.tap (Btn::B);
@@ -364,6 +370,7 @@ KTEST (RecordScreen, the_menu_before_there_is_a_sample_has_settings_help_the_inp
     EXPECT (r.app->screen() == Screen::record);
 
     r.tap (Btn::Start);
+    r.tap (Btn::Down);
     r.tap (Btn::Down);
     r.tap (Btn::Down);
     r.tap (Btn::Down);
@@ -381,25 +388,34 @@ KTEST (RecordScreen, with_a_sample_B_and_Start_lead_back_to_the_page_it_is_worke
     r.app->waitForLoad();
     EXPECT (r.app->screen() == Screen::editor);
 
-    // From the slicer menu ("Record sample..." comes after "Load sample...").
-    r.tap (Btn::Start);
-    r.tap (Btn::Down);
-    r.tap (Btn::A);
+    // From the slicer menu ("Record sample..." is the fifth entry: Save project, Save as new project,
+    // Load project..., Load sample..., Record sample...).
+    auto openRecordFromMenu = [&r]
+    {
+        r.tap (Btn::Start);
+        for (int i = 0; i < 4; ++i)
+            r.tap (Btn::Down);
+        r.tap (Btn::A);
+    };
+
+    openRecordFromMenu();
     EXPECT (r.app->screen() == Screen::record);
     r.tap (Btn::B);
     EXPECT (r.app->screen() == Screen::editor);
 
-    r.tap (Btn::Start);
-    r.tap (Btn::Down);
-    r.tap (Btn::A);
+    openRecordFromMenu();
     EXPECT (r.app->screen() == Screen::record);
     r.tap (Btn::Start);                             // Start leads back too (the menu is for before there is a sample)
     EXPECT (r.app->screen() == Screen::editor);
 
-    // The library leads back the same way, and Select flips between the two pages that get a sample.
+    // The library leads back the same way, and Select goes round the pages that get a sample.
     r.tap (Btn::Start);
+    for (int i = 0; i < 3; ++i)
+        r.tap (Btn::Down);
     r.tap (Btn::A);                                 // "Load sample..."
     EXPECT (r.app->screen() == Screen::browser);
+    r.select();
+    EXPECT (r.app->screen() == Screen::projects);
     r.select();
     EXPECT (r.app->screen() == Screen::record);
     r.select();
@@ -433,6 +449,8 @@ KTEST (RecordScreen, B_climbs_the_library_and_at_the_very_top_leads_back_to_the_
         EXPECT (r.app->screen() == Screen::editor);
 
         r.tap (Btn::Start);
+        for (int i = 0; i < 3; ++i)
+            r.tap (Btn::Down);
         r.tap (Btn::A);                             // "Load sample..."
         EXPECT (r.app->screen() == Screen::browser);
 
@@ -503,6 +521,8 @@ KTEST (RecordScreen, Select_is_a_tap_only_when_it_goes_down_and_up_on_the_page_a
     r.frames (1, up);
     EXPECT (r.app->screen() == Screen::browser);
     r.select();
+    EXPECT (r.app->screen() == Screen::projects);
+    r.select();
     EXPECT (r.app->screen() == Screen::record);
 
     // The other button may also come down in the very frame in which Select is let go: not a tap either.
@@ -544,7 +564,7 @@ KTEST (RecordScreen, a_Select_that_went_down_on_another_screen_is_not_a_tap_on_t
     EXPECT (r.app->screen() == Screen::browser);
 
     r.select();                                     // a whole tap still works
-    EXPECT (r.app->screen() == Screen::record);
+    EXPECT (r.app->screen() == Screen::projects);
 }
 
 KTEST (RecordScreen, a_tap_that_changes_nothing_leaves_nothing_armed_for_a_release_later)
@@ -596,7 +616,8 @@ KTEST (RecordScreen, the_help_from_the_menu_before_there_is_a_sample_opens_the_p
     r.frames (2);
     r.tap (Btn::Start);
     r.tap (Btn::Down);
-    r.tap (Btn::A);                                 // Controls / help
+    r.tap (Btn::Down);
+    r.tap (Btn::A);                                 // Controls / help (after Load project... and Settings...)
     EXPECT (r.app->screen() == Screen::help);
     EXPECT_EQ (r.app->helpPageIndex(), kHelpPadHome);
 
@@ -615,7 +636,7 @@ KTEST (RecordScreen, the_help_from_the_menu_before_there_is_a_sample_opens_the_p
     r.app->loadFile (wav);
     r.app->waitForLoad();
     r.tap (Btn::Start);
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 13; ++i)                    // to "Controls / help"
         r.tap (Btn::Down, 0);
 
     r.tap (Btn::A);
@@ -903,7 +924,8 @@ KTEST (RecordScreen, the_screen_is_left_at_once_when_a_take_is_saved_and_loaded)
 
     // With a sample already in the slicer, the page that had it is the one under the loading box.
     r.tap (Btn::Start);
-    r.tap (Btn::Down);
+    for (int i = 0; i < 4; ++i)
+        r.tap (Btn::Down);
     r.tap (Btn::A);                                 // "Record sample..."
     EXPECT (r.app->screen() == Screen::record);
     r.takeFor (0.5);
@@ -1247,19 +1269,22 @@ KTEST (RecordScreen, the_header_lights_the_page_that_is_up)
     Rig r;
     r.frames (3);
 
-    // REC and LOAD are tabs one above the other (the same kind as SLICER and SEQ): the one that is up is
-    // filled and has a bright edge, the other has a plain one.
+    // REC, LOAD and PROJ are tabs one above the other (the same kind as SLICER and SEQ): the one that is
+    // up is filled and has a bright edge, the others have a plain one.
     auto lit = [&] (int y) { return r.canvas.pixelAt (110, y) == theme::brandHi && r.canvas.pixelAt (134, y + 3) == theme::brand; };
     auto dark = [&] (int y) { return r.canvas.pixelAt (110, y) == theme::border && r.canvas.pixelAt (134, y + 3) == theme::bg; };
-    const int recY = 6, loadY = 23;
+    const int recY = 3, loadY = 16, projY = 29;
 
-    EXPECT (lit (recY) && dark (loadY));            // REC is up: on the Record page ...
+    EXPECT (lit (recY) && dark (loadY) && dark (projY));    // REC is up: on the Record page ...
     r.select();
     r.frames (3);
-    EXPECT (lit (loadY) && dark (recY));            // ... and LOAD is up in the library
+    EXPECT (lit (loadY) && dark (recY) && dark (projY));    // ... LOAD in the library of samples ...
     r.select();
     r.frames (3);
-    EXPECT (lit (recY) && dark (loadY));
+    EXPECT (lit (projY) && dark (recY) && dark (loadY));    // ... PROJ in the library of projects
+    r.select();
+    r.frames (3);
+    EXPECT (lit (recY) && dark (loadY) && dark (projY));
 
     // The slicer and the sequencer have their own pair: SLICER above, SEQ below, as before.
     const auto wav = r.folder.path / "tone.wav";
@@ -1297,14 +1322,14 @@ KTEST (RecordScreen, a_page_under_a_menu_keeps_its_own_header)
     r.frames (3);
 
     // The menu dims what is behind it, so the tabs are told apart by brightness: the lit one is the
-    // brightest, and it sits where the tab of that page sits (REC at the top, LOAD below it; the
-    // slicer's tabs are higher up and would light the pixel above REC instead).
+    // brightest, and it sits where the tab of that page sits (REC at the top, LOAD below it, then PROJ;
+    // the pixel above REC is the plain header).
     auto glow = [&] (int y)
     {
         const uint32_t p = r.canvas.pixelAt (134, y);
         return (int) ((p >> 16) & 255) + (int) ((p >> 8) & 255) + (int) (p & 255);
     };
-    const int above = 3, recY = 9, loadY = 26;
+    const int above = 1, recY = 9, loadY = 22;
 
     r.tap (Btn::Start);                             // no sample yet: the menu of the two pages that get one
     r.frames (3);
@@ -1348,10 +1373,11 @@ KTEST (RecordScreen, the_settings_menu_changes_the_limit_of_a_take)
     EXPECT (r.cfg.recordLimit == 180);
 
     // Before there is a sample the menu of the Record page has the settings: "Record limit" is the
-    // eighth line. The limit goes through 30 s, 1, 2, 3, 5 minutes.
+    // eighth line of the settings (the second entry of the menu). The limit goes through 30 s, 1, 2, 3, 5 minutes.
     r.frames (2);
     r.tap (Btn::Start);
     EXPECT (r.app->screen() == Screen::menu);
+    r.tap (Btn::Down);                              // (after "Load project...")
     r.tap (Btn::A);
     EXPECT (r.app->screen() == Screen::settings);
 
@@ -1386,7 +1412,7 @@ KTEST (RecordScreen, the_settings_menu_changes_the_limit_of_a_take)
     r.tap (Btn::Start);
     EXPECT (r.app->screen() == Screen::menu);
 
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 12; ++i)                    // to "Settings..."
         r.tap (Btn::Down, 0);
 
     r.tap (Btn::A);
@@ -1403,9 +1429,10 @@ KTEST (RecordScreen, the_settings_menu_changes_the_limit_of_a_take)
     r.tap (Btn::B);                                 // and to the slicer
     EXPECT (r.app->screen() == Screen::editor);
 
-    // "Record sample..." is the second entry: it opens the page, which uses the new limit, and B returns to the slicer.
+    // "Record sample..." is the fifth entry: it opens the page, which uses the new limit, and B returns to the slicer.
     r.tap (Btn::Start);
-    r.tap (Btn::Down);
+    for (int i = 0; i < 4; ++i)
+        r.tap (Btn::Down);
     r.tap (Btn::A);
     r.frames (2);
     EXPECT (r.app->screen() == Screen::record);

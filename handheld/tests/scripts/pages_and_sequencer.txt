@@ -23,8 +23,11 @@ expect page slicer
 # Select no longer zooms: the whole sample is still in view.
 expect view all
 
-# The zoom moved into the menu (8th entry, "Zoom").
+# The zoom moved into the menu (11th entry, "Zoom").
 press Start
+press Down
+press Down
+press Down
 press Down
 press Down
 press Down
@@ -36,6 +39,9 @@ press A
 expect screen editor
 expect view zoomed
 press Start
+press Down
+press Down
+press Down
 press Down
 press Down
 press Down
@@ -241,6 +247,9 @@ press Down
 press Down
 press Down
 press Down
+press Down
+press Down
+press Down
 press A
 expect screen settings
 press B
@@ -254,8 +263,11 @@ press B
 expect screen sequencer
 expect page sequencer
 
-# "Go to slicer" (10th entry) is the menu route to the other page.
+# "Go to slicer" (13th entry) is the menu route to the other page.
 press Start
+press Down
+press Down
+press Down
 press Down
 press Down
 press Down

@@ -20,8 +20,12 @@ press A
 expect screen editor
 expect slices 16
 
-# Menu entries: Settings (10th), Controls / help (11th), Input test (12th).
+# Menu entries: Settings (13th), Controls / help (14th), Input test (15th); before them come
+# Save project, Save as new project, Load project..., Load sample..., Record sample... and the slice entries.
 press Start
+press Down
+press Down
+press Down
 press Down
 press Down
 press Down
@@ -53,6 +57,9 @@ press Down
 press Down
 press Down
 press Down
+press Down
+press Down
+press Down
 press A
 expect screen inputTest
 press B
@@ -62,14 +69,20 @@ expect screen editor
 
 # Menu > Load sample opens the file browser; Start leaves it again while a sample is loaded.
 press Start
+press Down
+press Down
+press Down
 press A
 expect screen browser
 press Start
 expect screen editor
 expect loaded yes
 
-# Menu > Record sample opens the Record page. Select flips it with the library; B and Start lead back.
+# Menu > Record sample opens the Record page. Select goes round REC, LOAD and PROJ; B and Start lead back.
 press Start
+press Down
+press Down
+press Down
 press Down
 press A
 expect screen record
@@ -78,12 +91,21 @@ frames 2
 expect screen browser
 press Select
 frames 2
+expect screen projects
+press Select
+frames 2
 expect screen record
 press B
 expect screen editor
 press Start
+press Down
+press Down
+press Down
 press A
 expect screen browser
+press Select
+frames 2
+expect screen projects
 press Select
 frames 2
 expect screen record

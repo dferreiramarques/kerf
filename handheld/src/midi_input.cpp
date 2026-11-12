@@ -257,9 +257,11 @@ namespace kerf::ui
                 for (const auto& u : usb)
                     fds.push_back ({ u->fd, POLLOUT, 0 }); // usbfs reports a finished transfer as "writable"
 
-                // Wake up for the next look at the devices at the latest. With nothing open this is a short sleep.
+                // Wake up for the next look at the devices at the latest. Data wakes poll() at once, so the
+                // cap only sets how soon stop() is noticed: a quarter of a second keeps the thread asleep
+                // (battery) without making quitting feel slow.
                 const auto untilScan = std::chrono::duration_cast<std::chrono::milliseconds> (lastScan + self.scanInterval() - std::chrono::steady_clock::now());
-                const int timeout = (int) std::clamp<long long> (untilScan.count(), 1, 100);
+                const int timeout = (int) std::clamp<long long> (untilScan.count(), 1, 250);
                 const int ready = ::poll (fds.empty() ? nullptr : fds.data(), (nfds_t) fds.size(), timeout);
 
                 if (ready <= 0)

@@ -15,13 +15,16 @@ expect gain 0
 expect phase idle
 expect take 0
 
-# ------------------------------------------------------------------ Select: the library is the page behind it
+# ------------------------------------------------------------------ Select: the libraries are the pages behind it
 press Select
 frames 4
 expect screen browser
 press Y
 frames 2
 expect screen browser
+press Select
+frames 4
+expect screen projects
 press Select
 frames 30
 expect screen record
@@ -62,7 +65,11 @@ expect toast Saved rec-001.wav
 expect slices 0
 
 # ------------------------------------------------------------------ a second take, from the menu
+# ("Record sample..." is the fifth entry, after Save project, Save as new project, Load project..., Load sample...)
 press Start
+press Down
+press Down
+press Down
 press Down
 press A
 frames 30

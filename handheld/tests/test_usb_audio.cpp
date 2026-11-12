@@ -809,6 +809,10 @@ KTEST (UsbAudio, the_log_says_what_a_stream_offers)
     EXPECT (! range.streams.empty() && describe (range.streams[0]).find ("rates 8000-48000") != std::string::npos);
 }
 
+// The sysfs tests build a pretend /sys/bus/usb/devices, whose names hold ':' ("4-1:1.2"): a Windows
+// folder name cannot, and sysfs exists only on Linux anyway.
+#if ! defined(_WIN32)
+
 KTEST (UsbAudio, the_devices_with_a_recording_stream_are_found_in_sysfs)
 {
     FakeSysfs sys;
@@ -897,3 +901,5 @@ KTEST (UsbAudio, the_active_configuration_in_sysfs_decides_which_streams_are_off
     const auto found = look (sys.root);
     EXPECT (found.candidates.size() == 1);
 }
+
+#endif

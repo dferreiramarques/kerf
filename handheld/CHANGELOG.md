@@ -1,5 +1,33 @@
 # Changes
 
+## Unreleased
+
+- **Uses less battery when nothing moves.** Kerf drew and sent 60 full frames a second to the
+  screen all the time. Now (new setting `power_save = 1` in `kerf.cfg`, on by default) it draws 60
+  frames a second only while a button, a key or a stick is in use, sound plays, a sample loads or a
+  take is being recorded; 30 while the Record page listens (its meters); and 15 after two quiet
+  seconds. A frame whose pixels are the same as the last one is not sent to the screen at all (no
+  texture upload, no GPU work). Between quiet frames the input is looked at every 10 ms, so the
+  first press is answered at once and the next frames are at 60 again. Test scripts keep the fixed
+  60 frames. `power_save = 0` brings back the old behaviour.
+- The MIDI thread sleeps up to 250 ms between looks instead of 100 ms (incoming MIDI still wakes it
+  at once).
+- `kerf.cfg` is written to `kerf.cfg.tmp` and renamed over the old one, so a battery that dies
+  while the settings are saved no longer leaves an empty file.
+- **The header tells autosaved work apart from unsaved work again.** With the autosave on and no
+  project file, an edit made the header say UNSAVED for good, even once the autosave had written
+  it, and an autosave that the disk refused (NO SAVE) was hidden behind it. It now shows the
+  autosave's own word there: EDITED, then AUTOSAVED, or NO SAVE. With the autosave off it still
+  says UNSAVED.
+- A project "file" that is really a folder is no longer backed up as if it were a file (on Windows
+  the size of a folder did not fail).
+- **The tests pass again (24 of 24, Windows/MSVC).** They had not followed 0.5.0: the `autosave`
+  key (off by default), the PROJ page after LOAD, the project entries at the top of the menus, the
+  three header tabs and the autosave's words. The sysfs tests are skipped on Windows (their folder
+  names hold ':'), and the sequencer's stress test no longer depends on how short a sleep can be.
+- **Not compiled with SDL2 or tried on the RG35XX H yet** (the machine where it was written has no
+  SDL2); the headless program and the tests build.
+
 ## 0.5.1
 
 - **muOS no longer dims the screen, mutes or sleeps while Kerf is playing.** muOS counts only
