@@ -10,7 +10,8 @@ project library, and slicer / sequencer). It is the handheld version of the Kerf
 `power_save = 0` in `kerf.cfg` turns it off), and with the autosave on the header says AUTOSAVED
 instead of UNSAVED; not tried on the device yet. **0.5.1:** muOS no longer dims the screen, mutes or sleeps while Kerf plays or
 records, and when the handheld is online `Kerf.sh` updates Kerf from the GitHub release before
-starting it (an empty file `kerf/no-update` turns that off). Neither has been tried on the
+starting it (an empty file `kerf/no-update` turns that off; since 0.5.5, Settings > Update Kerf
+does the same from inside Kerf and restarts it). Neither has been tried on the
 device yet. The slicer (0.1.0), the two pages with the sequencer (0.2.0), the USB MIDI
 reading of 0.2.1 and the recording from USB (0.3.0, with a generic wireless lavalier microphone on
 the USB-C port) have been confirmed on a real Anbernic RG35XX H with muOS 2606.0 by its author.

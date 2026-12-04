@@ -1186,3 +1186,110 @@ KTEST (AppProject, the_limiter_in_the_menu_is_a_setting)
     EXPECT (s.cfg.limiter);
     EXPECT (s.engine.limiter());
 }
+
+// ================================================================================== updates
+
+#include "updater.h"
+
+KTEST (Updater, the_last_result_line_decides)
+{
+    using Kind = UpdateResult::Kind;
+
+    auto r = parseUpdateOutput ("update: Kerf 0.5.4 is up to date (latest 0.5.4)\nresult: uptodate 0.5.4\n");
+    EXPECT (r.kind == Kind::upToDate);
+    EXPECT_TEXT (r.version, std::string ("0.5.4"));
+    EXPECT_EQ (r.lines.size(), (std::size_t) 1);
+
+    EXPECT (parseUpdateOutput ("result: available 0.6.0\r\n").kind == Kind::available);
+    EXPECT_TEXT (parseUpdateOutput ("result: installed 0.6.0").version, std::string ("0.6.0"));
+    EXPECT (parseUpdateOutput ("result: offline").kind == Kind::offline);
+    EXPECT (parseUpdateOutput ("result: failed").kind == Kind::failed);
+
+    // No result line, an unknown one, or a version that is not one: a failure.
+    EXPECT (parseUpdateOutput ("").kind == Kind::failed);
+    EXPECT (parseUpdateOutput ("bash: update.sh: No such file\n").kind == Kind::failed);
+    EXPECT (parseUpdateOutput ("result: maybe 1.0").kind == Kind::failed);
+    EXPECT (parseUpdateOutput ("result: available").kind == Kind::failed);
+    EXPECT (parseUpdateOutput ("result: available 1.0;rm").kind == Kind::failed);
+    EXPECT (parseUpdateOutput ("result: offline 1.0").version.empty());
+}
+
+namespace
+{
+    // Start > Settings... > Update Kerf (the eleventh setting), with no sample loaded (the small menu).
+    void openUpdateItem (Session& s)
+    {
+        s.tap (Btn::Start);
+        s.tapTimes (Btn::Down, 1);                      // Settings... (after Load project...)
+        s.tap (Btn::A);
+        EXPECT (s.app->screen() == Screen::settings);
+        s.tapTimes (Btn::Down, 10);                     // Update Kerf
+    }
+}
+
+KTEST (Updater, without_an_updater_the_item_says_so)
+{
+    TempFolder dir;
+    Session s (dir);
+    openUpdateItem (s);
+    EXPECT (settingShows (s.canvas, "-"));
+    s.tap (Btn::A);
+    EXPECT (s.toastHas ("handheld"));
+    EXPECT (! s.app->isUpdating());
+}
+
+KTEST (Updater, a_check_then_an_install_restarts_kerf)
+{
+    TempFolder dir;
+    Session s (dir);
+    std::vector<bool> calls;
+    s.app->setUpdater ([&calls] (bool install) {
+        calls.push_back (install);
+        return parseUpdateOutput (install ? "update: updated\nresult: installed 9.9.9\n" : "result: available 9.9.9\n");
+    });
+
+    openUpdateItem (s);
+    EXPECT (settingShows (s.canvas, "Check"));
+
+    s.tap (Btn::A);                                     // check
+    s.app->waitForUpdate();
+    s.frames (2);
+    EXPECT (settingShows (s.canvas, "Get 9.9.9"));
+    EXPECT (s.toastHas ("9.9.9"));
+    EXPECT (! s.app->wantsQuit());
+
+    s.tap (Btn::A);                                     // install
+    s.app->waitForUpdate();
+    EXPECT_EQ (calls.size(), (std::size_t) 2);
+    EXPECT (! calls[0] && calls[1]);
+    EXPECT (s.app->wantsRestart());
+    EXPECT (s.app->wantsQuit());
+    EXPECT (s.log.end() != std::find (s.log.begin(), s.log.end(), std::string ("update: updated")));
+}
+
+KTEST (Updater, up_to_date_offline_and_failed_are_told)
+{
+    TempFolder dir;
+    Session s (dir);
+    std::string answer = "result: uptodate 0.5.4\n";
+    s.app->setUpdater ([&answer] (bool) { return parseUpdateOutput (answer); });
+    openUpdateItem (s);
+
+    s.tap (Btn::A);
+    s.app->waitForUpdate();
+    s.frames (2);
+    EXPECT (settingShows (s.canvas, "Up to date"));
+
+    answer = "result: offline\n";
+    s.tap (Btn::A);
+    s.app->waitForUpdate();
+    s.frames (2);
+    EXPECT (settingShows (s.canvas, "Offline"));
+
+    answer = "garbage\n";
+    s.tap (Btn::A);
+    s.app->waitForUpdate();
+    s.frames (2);
+    EXPECT (settingShows (s.canvas, "Failed"));
+    EXPECT (! s.app->wantsRestart());
+}

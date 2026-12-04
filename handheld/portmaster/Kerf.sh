@@ -44,6 +44,9 @@ if [ -f "$GAMEDIR/update.sh" ]; then
   chmod +x "$GAMEDIR/kerf.${DEVICE_ARCH}" 2>/dev/null
 fi
 
+# Kerf's own "Update Kerf" (Settings) puts the new launcher here too, and starts the new Kerf itself.
+export KERF_LAUNCHER="$LAUNCHER"
+
 pm_platform_helper "$GAMEDIR/kerf.${DEVICE_ARCH}"
 "./kerf.${DEVICE_ARCH}" --fullscreen
 

@@ -56,7 +56,8 @@ add_library(kerf_ui STATIC
     src/recorder.cpp
     src/record_session.cpp
     src/project_store.cpp
-    src/project_keeper.cpp)
+    src/project_keeper.cpp
+    src/updater.cpp)
 
 target_include_directories(kerf_ui PUBLIC  "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(kerf_ui PRIVATE "${KERF_THIRD_PARTY_DIR}")

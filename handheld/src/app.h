@@ -16,6 +16,7 @@
 #include "input.h"
 #include "project_keeper.h"
 #include "record_session.h"
+#include "updater.h"
 #include "waveform_cache.h"
 
 namespace kerf::ui
@@ -85,6 +86,14 @@ namespace kerf::ui
         void draw (Canvas& canvas);
 
         bool wantsQuit() const noexcept { return quit_; }
+
+        // Settings > Update Kerf. Without an updater (not the handheld package) it says so.
+        // When an update was installed the app quits with wantsRestart(): the host then starts the
+        // new program in its place.
+        void setUpdater (Updater updater) { updater_ = std::move (updater); }
+        bool wantsRestart() const noexcept { return restart_; }
+        bool isUpdating() const noexcept { return updateJob_.valid(); }
+        void waitForUpdate();   // for tests: blocks until the check or the install has finished and was taken in
 
         // Loads a sample in the background and shows a "Loading" box until it is ready. `doneNote`
         // is what the toast says when it has loaded (the default asks to auto-detect).
@@ -197,6 +206,9 @@ namespace kerf::ui
         void buildMenu();
         void buildSliceMenu();
         void addSoundItems();        // "Gain" and "Limiter", in both page menus
+        void startUpdate();          // Settings > Update Kerf: check, or install what the check found
+        void pollUpdate();
+        std::string updateMenuValue() const;
         void changeGain (int steps); // the sample's playback gain, 1 dB a step
         void buildSequencerMenu();
         void buildHomeMenu();
@@ -303,7 +315,15 @@ namespace kerf::ui
         Screen mainScreen_ = Screen::editor; // the work page last shown (editor or sequencer)
         Screen page_ = Screen::editor;       // the page last shown (record, browser, editor or sequencer): where menus lead back to
         bool quit_ = false;
+        bool restart_ = false;
         double time_ = 0.0;
+
+        // updates (Settings > Update Kerf)
+        enum class UpdateState { idle, checking, available, installing, upToDate, offline, failed };
+        Updater updater_;
+        std::future<UpdateResult> updateJob_;
+        UpdateState updateState_ = UpdateState::idle;
+        std::string updateVersion_;
         bool usingKeyboard_ = true;
 
         // sample + view

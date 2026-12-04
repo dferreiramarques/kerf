@@ -48,6 +48,9 @@ namespace kerf::ui
         if (loading_.valid())
             loading_.wait();
 
+        if (updateJob_.valid())   // a check takes seconds; an install is not to be cut off halfway
+            updateJob_.wait();
+
         project_.flush();    // the work of the last moments is written before the program ends
         leaveRecord();       // closes the input: the host's hub may go away right after the app
         stopPlay();
@@ -304,6 +307,7 @@ namespace kerf::ui
         lastPad_ = pad;
 
         toastTime_ = std::max (0.0f, toastTime_ - dt);
+        pollUpdate();
 
         if (host_.midiMessages != lastMidiCount_)
         {
@@ -1094,7 +1098,110 @@ namespace kerf::ui
                 cfg_.audioBuffer = sizes[std::clamp (i + d, 0, 4)];
             }, nullptr });
 
+        settings_.items.push_back ({ "Update Kerf", [this] { return updateMenuValue(); }, nullptr, [this] { startUpdate(); } });
+
         settings_.items.push_back ({ "Back", nullptr, nullptr, [this] { saveSettings(); setScreen (Screen::menu); } });
+    }
+
+    // ---- updates
+
+    std::string App::updateMenuValue() const
+    {
+        if (! updater_)
+            return "-";
+
+        switch (updateState_)
+        {
+            case UpdateState::idle:       return "Check";
+            case UpdateState::checking:   return "Checking...";
+            case UpdateState::available:  return "Get " + updateVersion_;
+            case UpdateState::installing: return "Installing...";
+            case UpdateState::upToDate:   return "Up to date";
+            case UpdateState::offline:    return "Offline";
+            case UpdateState::failed:     return "Failed";
+        }
+
+        return {};
+    }
+
+    void App::startUpdate()
+    {
+        if (! updater_)
+        {
+            showToast ("Updates are for the handheld package", 3.0f);
+            return;
+        }
+
+        if (updateJob_.valid())
+            return;   // one at a time
+
+        const bool install = updateState_ == UpdateState::available;
+
+        if (install && takeInHand())
+        {
+            showToast ("Finish the take first", 3.0f);
+            return;
+        }
+
+        // The work is written before a new program can be put in place (with the autosave on).
+        if (install)
+            project_.flush();
+
+        updateState_ = install ? UpdateState::installing : UpdateState::checking;
+        updateJob_ = std::async (std::launch::async, [fn = updater_, install] { return fn (install); });
+    }
+
+    void App::pollUpdate()
+    {
+        if (! updateJob_.valid() || updateJob_.wait_for (std::chrono::seconds (0)) != std::future_status::ready)
+            return;
+
+        UpdateResult r = updateJob_.get();
+
+        if (log_)
+            for (const auto& line : r.lines)
+                log_ (line);
+
+        updateVersion_ = r.version;
+
+        switch (r.kind)
+        {
+            case UpdateResult::Kind::upToDate:
+                updateState_ = UpdateState::upToDate;
+                showToast ("Kerf is up to date", 3.0f);
+                break;
+
+            case UpdateResult::Kind::available:
+                updateState_ = UpdateState::available;
+                showToast ("Kerf " + r.version + " is out: press A again to get it", 4.0f);
+                break;
+
+            case UpdateResult::Kind::installed:
+                updateState_ = UpdateState::idle;
+                showToast ("Updated to " + r.version + ": restarting", 3.0f);
+                project_.flush();
+                restart_ = true;
+                quit_ = true;
+                break;
+
+            case UpdateResult::Kind::offline:
+                updateState_ = UpdateState::offline;
+                showToast ("No connection to GitHub", 3.0f);
+                break;
+
+            case UpdateResult::Kind::failed:
+                updateState_ = UpdateState::failed;
+                showToast ("Update failed (see kerf-log.txt)", 3.5f);
+                break;
+        }
+    }
+
+    void App::waitForUpdate()
+    {
+        if (updateJob_.valid())
+            updateJob_.wait();
+
+        pollUpdate();
     }
 
     void App::updateMenu (ListMenu& m, const Pad& pad, Screen backTo)

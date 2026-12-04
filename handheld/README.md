@@ -264,7 +264,10 @@ output at or below 0 dBFS (0: the output is clipped there). The Start menu's Gai
 playback gain (-24 to +24 dB); it belongs to the work and is saved in the project, not here.
 The Settings screen covers volume, MIDI mode, the note of slice 1, stick speed and dead
 zone, A/B and X/Y swap, the longest take of the Record page, the autosave
-(`autosave`, off to start with) and the audio buffer. The Record screen writes `record_input`,
+(`autosave`, off to start with), the audio buffer and **Update Kerf**: on the handheld it runs
+the package's `kerf/update.sh` (`check`, then `install` on a second A), which checks the GitHub
+release, verifies the download's SHA-256 and that the new program starts, puts it in place, and
+then Kerf starts the new program in its own place (`execv`). Elsewhere the row shows "-". The Record screen writes `record_input`,
 `record_channels` and `record_gain` (what it was left on); `usb_audio` and `usb_midi` turn Kerf's
 own USB reading off.
 

@@ -1,7 +1,12 @@
 #!/bin/bash
 # Kerf self-updater for the PortMaster package. Kerf.sh runs it before starting Kerf:
 #
-#   bash kerf/update.sh <kerf folder> <path of Kerf.sh> <program file name>
+#   bash kerf/update.sh <kerf folder> <path of Kerf.sh> <program file name> [check|install]
+#
+# Kerf's menu (Settings > Update Kerf) runs it too: "check" only finds out whether there is a newer
+# Kerf; "install" (the default) also puts it in place. The last line it prints is for the program:
+#
+#   result: <what> [version]     what = uptodate, available, installed, offline or failed
 #
 # With the handheld online, it asks GitHub for the handheld release (tag "muOS" of
 # dferreiramarques/kerf), and when that holds a newer Kerf-handheld-<version>-portmaster-aarch64.zip
@@ -18,6 +23,7 @@ set -u
 GAMEDIR="${1:?kerf folder}"
 LAUNCHER="${2:-}"
 BIN="${3:-kerf.aarch64}"
+MODE="${4:-install}"
 
 REPO="dferreiramarques/kerf"
 TAG="muOS"
@@ -26,17 +32,21 @@ WORK="$GAMEDIR/.update"
 
 log() { echo "update: $*"; }
 
-finish() { rm -rf "$WORK"; exit 0; }
+# The last line, for the program: result <what> [version]. Then it stops.
+result() { echo "result: $*"; rm -rf "$WORK"; exit 0; }
 
-[ -e "$GAMEDIR/no-update" ] && { log "off (kerf/no-update exists)"; exit 0; }
+finish() { result failed; }
+
+# A launch with no-update skips the check; asked from the menu, it is done anyway.
+[ "$MODE" = "install" ] && [ $# -lt 4 ] && [ -e "$GAMEDIR/no-update" ] && { log "off (kerf/no-update exists)"; exit 0; }
 
 case "$BIN" in
     *.aarch64) ;;
-    *) log "only the aarch64 package is published; skipped for $BIN"; exit 0 ;;
+    *) log "only the aarch64 package is published; skipped for $BIN"; result failed ;;
 esac
 
 for tool in curl unzip sha256sum awk sed; do
-    command -v "$tool" >/dev/null 2>&1 || { log "skipped: '$tool' not found on this firmware"; exit 0; }
+    command -v "$tool" >/dev/null 2>&1 || { log "skipped: '$tool' not found on this firmware"; result failed; }
 done
 
 # "a" newer than "b"? Versions are dotted numbers (0.5.0, 0.6.1 ...).
@@ -52,10 +62,10 @@ program_version() {   # program_version <program>: "0.5.0", or nothing when it d
 }
 
 current="$(program_version "$GAMEDIR/$BIN")"
-[ -n "$current" ] || { log "skipped: cannot tell the installed version ($BIN --version)"; exit 0; }
+[ -n "$current" ] || { log "skipped: cannot tell the installed version ($BIN --version)"; result failed; }
 
 json="$(curl -fsSL --connect-timeout 3 --max-time 10 -H 'Accept: application/vnd.github+json' "$API" 2>/dev/null)" \
-    || { log "no update check (offline or GitHub not reachable); Kerf $current"; exit 0; }
+    || { log "no update check (offline or GitHub not reachable); Kerf $current"; result offline; }
 
 urls="$(printf '%s' "$json" | tr ',{}' '\n\n\n' | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 # The release may hold packages of several versions: take the highest.
@@ -68,7 +78,7 @@ while IFS= read -r u; do
 done <<< "$urls"
 zipname="${zipurl##*/}"
 
-[ -n "$latest" ] || { log "no handheld package in the release '$TAG'; Kerf $current"; exit 0; }
+[ -n "$latest" ] || { log "no handheld package in the release '$TAG'; Kerf $current"; result failed; }
 
 # Its checksums: SHA256SUMS-<version>.txt, or a plain SHA256SUMS.txt.
 sumurl="$(printf '%s\n' "$urls" | grep -E "/SHA256SUMS-${latest//./\\.}\.txt$" | head -n1)"
@@ -76,14 +86,19 @@ sumurl="$(printf '%s\n' "$urls" | grep -E "/SHA256SUMS-${latest//./\\.}\.txt$" |
 
 if ! newer "$latest" "$current"; then
     log "Kerf $current is up to date (latest $latest)"
-    exit 0
+    result uptodate "$current"
 fi
 
-[ -n "$sumurl" ] || { log "Kerf $latest is out, but the release has no SHA256SUMS file: not installed"; exit 0; }
+[ -n "$sumurl" ] || { log "Kerf $latest is out, but the release has no SHA256SUMS file: not installed"; result failed; }
+
+if [ "$MODE" = "check" ]; then
+    log "Kerf $latest is out (installed: $current)"
+    result available "$latest"
+fi
 
 log "Kerf $latest is out (installed: $current): downloading $zipname"
 rm -rf "$WORK"
-mkdir -p "$WORK" || { log "cannot make $WORK"; exit 0; }
+mkdir -p "$WORK" || { log "cannot make $WORK"; result failed; }
 
 curl -fsSL --connect-timeout 5 --max-time 180 -o "$WORK/$zipname" "$zipurl" 2>/dev/null \
     || { log "download failed: not installed"; finish; }
@@ -144,4 +159,4 @@ fi
 
 printf '%s\n' "$current -> $latest" > "$GAMEDIR/updated.txt"
 log "updated Kerf $current -> $latest (the old program is kept as $BIN.prev)"
-finish
+result installed "$latest"

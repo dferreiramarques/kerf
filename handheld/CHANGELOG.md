@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+- **Update Kerf from the menu**: Start > Settings... > Update Kerf. A checks the GitHub release
+  (the row says Checking..., then Up to date, Offline, Failed or "Get 0.x.y"); A again on "Get
+  0.x.y" downloads it, checks its SHA-256, checks that the new program starts, puts it in place
+  and starts the new Kerf at once (your work is saved first). It is the same `kerf/update.sh` that
+  `Kerf.sh` runs before each start, with a new `check` mode and a last `result:` line for Kerf to
+  read. Asked from the menu, it works even with `kerf/no-update`. Not while a take is in hand.
+- `Kerf.sh` tells Kerf where it is (`KERF_LAUNCHER`), so an update from the menu brings a new
+  launcher too.
+
 ## 0.5.4
 
 - **Gain for the sample**: Start menu > Gain (on both pages), Left/Right in steps of 1 dB from

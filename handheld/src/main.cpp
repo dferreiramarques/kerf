@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +23,10 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+#if defined(__linux__)
+ #include <unistd.h>
+#endif
 
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64)
  #include <xmmintrin.h>
@@ -51,6 +56,7 @@
 #include "path_util.h"
 #include "script_runner.h"
 #include "sdl_audio_input.h"
+#include "updater.h"
 #include "sdl_input.h"
 #include "usb_audio_input.h"
 #include "version.h"
@@ -64,6 +70,8 @@ namespace
     // ------------------------------------------------------------------------------------ log
 
     std::FILE* gLog = nullptr;
+    std::string gProgramName;     // the program's file name (kerf.aarch64 on a handheld)
+    bool gRestart = false;        // an update was installed: start the new program on the way out
 
     void logLine (const char* fmt, ...)
     {
@@ -540,6 +548,13 @@ namespace
         app.setInputHub (&inputs);
         app.setLogger ([] (const std::string& line) { logText (line); });
 
+        // Settings > Update Kerf runs the package's update.sh (only where there is one: the handheld).
+        if (scriptText.empty())
+        {
+            const char* launcher = std::getenv ("KERF_LAUNCHER");
+            app.setUpdater (scriptUpdater (baseDir, gProgramName, launcher != nullptr ? launcher : ""));
+        }
+
         std::unique_ptr<ScriptRunner> runner;
 
         if (! scriptText.empty())
@@ -754,6 +769,7 @@ namespace
 
         // The settings (including the window mode) are remembered for the next start.
         app.saveSettings();
+        gRestart = app.wantsRestart();
 
         // Leaving: `app`, `inputs`, `midi`, `input`, `video`, `audio` and finally `engine` are
         // destroyed in that order, so the sound, MIDI and USB audio threads are stopped before the
@@ -765,6 +781,7 @@ namespace
 int main (int argc, char** argv)
 {
     const auto args = utf8Args (argc, argv);
+    gProgramName = ! args.empty() ? pathToUtf8 (pathFromUtf8 (args[0]).filename()) : std::string ("kerf");
     Options opt;
     std::string error;
 
@@ -832,6 +849,22 @@ int main (int argc, char** argv)
     const int exitCode = runHost (opt, cfg, configFile, baseDir, scriptText);
 
     SDL_Quit();
+
+#if defined(__linux__)
+    // An update was put in place: the new program takes over this process (same arguments, same
+    // environment, same folder). If it cannot be started, Kerf just ends; the next start runs it.
+    if (gRestart)
+    {
+        const auto program = baseDir / gProgramName;
+        logLine ("starting the updated program %s", program.string().c_str());
+
+        if (gLog != nullptr)
+            std::fflush (gLog);
+
+        ::execv (program.c_str(), argv);
+        logLine ("could not start it (%s); it starts next time", std::strerror (errno));
+    }
+#endif
 
     if (gLog != nullptr)
         std::fclose (gLog);
