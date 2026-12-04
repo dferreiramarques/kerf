@@ -1,0 +1,19 @@
+# The stage (the picture for an external screen) is drawn next to the controls, and the controls
+# keep working while it is shown: run with --stage 1920x1080 --fake-input.
+expect stage on
+wait 2
+expect page nodes
+expect node sala
+press r1
+expect node vida
+stick l 1 0.5 40          # vida's XY: faster
+expect param speed 0.6 0.4
+stick r 0.6 0 20          # move vida on the map
+expect moved vida yes
+press select
+expect page setup
+press select
+expect page nodes
+wait 4
+expect sound yes
+expect stage on

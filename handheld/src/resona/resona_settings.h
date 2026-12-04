@@ -16,6 +16,9 @@
 
 namespace kerf::resona::app
 {
+    // Where the stage (the picture for an external screen, stage.h) may go.
+    enum class StageSetting { automatic, window, off };   // resona.cfg: stage = auto | window | off
+
     struct Settings
     {
         // sound
@@ -33,6 +36,8 @@ namespace kerf::resona::app
         bool fullscreen = false;
         int windowScale = 2;
         bool powerSave = true;
+        StageSetting stage = StageSetting::automatic;
+        int panelSeconds = 4;        // HDMI only: the controls' panel hides after this long untouched (0 = never)
 
         // the input (as the Record page of Kerf names it)
         bool usbAudio = true;        // read USB microphones the system has no driver for (Linux)

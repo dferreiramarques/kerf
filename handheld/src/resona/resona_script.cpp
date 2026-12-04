@@ -62,7 +62,7 @@ namespace kerf::resona::app
                 c.args.push_back (w);
 
             static const char* const known[] = { "frames", "wait", "press", "hold", "release", "stick", "stickset", "command",
-                                                  "keyboard", "gamepad", "shot", "expect", "print" };
+                                                  "keyboard", "gamepad", "shot", "stageshot", "expect", "print" };
             if (std::none_of (std::begin (known), std::end (known), [&] (const char* k) { return c.name == k; }))
             {
                 error = "line " + std::to_string (lineNo) + ": unknown command '" + c.name + "'";
@@ -128,6 +128,15 @@ namespace kerf::resona::app
                 std::fprintf (stderr, "could not write screenshot %s\n", pendingShot_.c_str());
             pendingShot_.clear();
         }
+        if (! pendingStageShot_.empty())
+        {
+            const kerf::ui::Canvas* stage = stage_ ? stage_() : nullptr;
+            if (stage == nullptr)
+                std::fprintf (stderr, "stageshot %s: there is no stage\n", pendingStageShot_.c_str());
+            else if (! stage->savePng (pendingStageShot_))
+                std::fprintf (stderr, "could not write screenshot %s\n", pendingStageShot_.c_str());
+            pendingStageShot_.clear();
+        }
     }
 
     void ResonaScript::execute (const Command& c, PadTracker& tracker)
@@ -186,6 +195,11 @@ namespace kerf::resona::app
         else if (c.name == "shot")
         {
             pendingShot_ = arg (0);
+            frameCountdown_ = 1;
+        }
+        else if (c.name == "stageshot")
+        {
+            pendingStageShot_ = arg (0);
             frameCountdown_ = 1;
         }
         else if (c.name == "expect")
@@ -286,6 +300,12 @@ namespace kerf::resona::app
                 if (moved != yes (arg (2)))
                     fail (c, moved ? "the node has moved" : "the node is in its place");
             }
+        }
+        else if (what == "stage")
+        {
+            const bool shown = stage_ && stage_() != nullptr;
+            if (shown != yes (want))
+                fail (c, shown ? "the stage is shown" : "there is no stage");
         }
         else if (what == "listening")
         {

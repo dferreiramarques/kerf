@@ -12,6 +12,8 @@
 //   command help                        the keyboard's F1
 //   keyboard | gamepad                  pretend the last input came from that device
 //   shot <file.png>                     save a screenshot of the frame being drawn
+//   stageshot <file.png>                save the stage (the external screen's picture), as drawn
+//   expect stage on|off                 is the stage shown (an external screen, or resona_headless --stage)?
 //   expect page nodes|setup             the page
 //   expect node <id>                    the selected node (sala, vida, A, B, voz, grao, espaco, eco, saida, deriva, entrada)
 //   expect row <n>                      the selected row of the setup page (from 1)
@@ -52,6 +54,9 @@ namespace kerf::resona::app
         void beforeFrame (kerf::ui::PadTracker& tracker);
         void afterFrame (const kerf::ui::Canvas& canvas);
 
+        // The stage's picture, when there is one (nullptr: no stage now).
+        void setStage (std::function<const kerf::ui::Canvas*()> stage) { stage_ = std::move (stage); }
+
     private:
         struct Command
         {
@@ -73,7 +78,8 @@ namespace kerf::resona::app
         float sticks_[4] = {};
         int frameCountdown_ = 0;
         int failures_ = 0;
-        std::string pendingShot_;
+        std::string pendingShot_, pendingStageShot_;
+        std::function<const kerf::ui::Canvas*()> stage_;
         enum class Pending { none, button, stickL, stickR } pending_ = Pending::none;
         kerf::ui::Btn pendingButton_ = kerf::ui::Btn::A;
     };

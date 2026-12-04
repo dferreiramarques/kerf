@@ -76,6 +76,7 @@ target_compile_options(kerf_headless PRIVATE ${KERF_WARNINGS})
 
 add_library(resona_ui STATIC
     src/resona/listener.cpp
+    src/resona/stage.cpp
     src/resona/resona_app.cpp
     src/resona/resona_script.cpp
     src/resona/resona_settings.cpp)
@@ -362,6 +363,9 @@ if(KERF_BUILD_TESTS)
     endforeach()
     add_test(NAME script_resona_listens_to_an_input
         COMMAND resona_headless --fake-input --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/resona_listens_to_an_input.txt"
+        WORKING_DIRECTORY "${KERF_REPO_ROOT}")
+    add_test(NAME script_resona_stage
+        COMMAND resona_headless --fake-input --stage 1920x1080 --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/resona_stage.txt"
         WORKING_DIRECTORY "${KERF_REPO_ROOT}")
 
     add_test(NAME script_project_off

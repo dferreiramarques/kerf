@@ -12,6 +12,10 @@ moves the node on the map. L2 / R2 held: fine / coarse. A: input on / off (entra
 (A, B). X: put the node back. Y: arpeggio. Select: map / setup. Start: menu (help is there). Hold
 SELECT + START for one second to quit.
 
+**HDMI.** Plug in a TV or projector and the constellation fills it; the controls stay on the
+handheld's screen, or (if the handheld's screen goes dark) sit in a corner of the TV and fade
+when you leave them. `stage = off` in `resona.cfg` turns this off.
+
 **Files** (in this folder): `resona.cfg` (settings), `resona-state.txt` (your sound, saved by
 itself), `resona-log.txt` (a line a minute with the audio's share of the CPU), `log.txt`.
 `resona_bench.aarch64` prints how much of one core each part of the sound takes.

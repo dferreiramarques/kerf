@@ -18,6 +18,7 @@
 #include "resona/resona_help.h"
 #include "resona/resona_script.h"
 #include "resona/resona_settings.h"
+#include "resona/stage.h"
 #include "theme.h"
 
 using namespace kerf::resona;
@@ -426,4 +427,93 @@ KTEST (ResonaScript, KnowsTheNodesByName)
     EXPECT (nodeFromName ("grão", n) && n == Node::grao);
     EXPECT (nodeFromName ("A", n) && n == Node::A);
     EXPECT (! nodeFromName ("nada", n));
+}
+
+// ------------------------------------------------------------------------- the stage (HDMI)
+
+KTEST (ResonaStage, GoesWhereTheScreensAre)
+{
+    const ScreenSize handheld { 640, 480 }, tv { 1920, 1080 }, monitor { 2560, 1440 };
+
+    // the handheld alone: the controls only
+    EXPECT (planStage (StageSetting::automatic, { handheld }, true).mode == StageMode::none);
+    // two screens: the controls stay on the handheld's, the stage goes to the other (either order)
+    auto p = planStage (StageSetting::automatic, { handheld, tv }, true);
+    EXPECT (p.mode == StageMode::otherScreen && p.controlsDisplay == 0 && p.stageDisplay == 1);
+    p = planStage (StageSetting::automatic, { tv, handheld }, true);
+    EXPECT (p.mode == StageMode::otherScreen && p.controlsDisplay == 1 && p.stageDisplay == 0);
+    // HDMI only (the handheld's screen went dark): the stage fills it, the controls sit on it
+    p = planStage (StageSetting::automatic, { tv }, true);
+    EXPECT (p.mode == StageMode::inset && p.stageDisplay == 0);
+    // a PC in a window: nothing unless asked; asked, a second window
+    EXPECT (planStage (StageSetting::automatic, { monitor }, false).mode == StageMode::none);
+    EXPECT (planStage (StageSetting::window, { monitor }, false).mode == StageMode::window);
+    // off is off
+    EXPECT (planStage (StageSetting::off, { handheld, tv }, true).mode == StageMode::none);
+    EXPECT (planStage (StageSetting::off, { tv }, true).mode == StageMode::none);
+}
+
+KTEST (ResonaStage, TheControlsPanelFitsTheBigScreen)
+{
+    for (const auto& s : { ScreenSize { 1280, 720 }, ScreenSize { 1920, 1080 }, ScreenSize { 800, 600 }, ScreenSize { 3840, 2160 } })
+    {
+        const PanelRect r = insetPanel (s.w, s.h);
+        EXPECT (r.w % kScreenW == 0 && r.h % kScreenH == 0);     // whole pixels: the text stays sharp
+        EXPECT (r.w * kScreenH == r.h * kScreenW);
+        EXPECT (r.x >= 0 && r.y >= 0 && r.x + r.w <= s.w && r.y + r.h <= s.h);
+    }
+    EXPECT (insetPanel (3840, 2160).w == 2 * kScreenW);
+}
+
+KTEST (ResonaStage, ThePanelFadesWhenTheControlsRest)
+{
+    EXPECT (panelAlpha (0.0, 4) == 255);        // in use
+    EXPECT (panelAlpha (3.9, 4) == 255);        // still there for 4 s
+    const int mid = panelAlpha (4.3, 4);
+    EXPECT (mid > 0 && mid < 255);              // fading
+    EXPECT (panelAlpha (4.7, 4) == 0);          // gone
+    EXPECT (panelAlpha (600.0, 0) == 255);      // panel_seconds = 0: always shown
+}
+
+KTEST (ResonaStage, DrawsTheNodesAndTheSameTwice)
+{
+    Rig rig (true);
+    StageRenderer a (7), b (7);
+    a.setShape (1920, 1080);
+    b.setShape (1920, 1080);
+    const int W = a.picture().width(), H = a.picture().height();
+    EXPECT (W == 320 && H == 180);
+    for (int f = 0; f < 120; ++f)
+    {
+        rig.frames (1);
+        const StageView v = stageViewOf (*rig.app);
+        a.frame (v, kDt);
+        b.frame (v, kDt);
+    }
+    EXPECT (std::equal (a.picture().pixels(), a.picture().pixels() + W * H, b.picture().pixels()));
+    EXPECT (a.particles() > 20);
+
+    // every node is a light: brighter where it is than at the top corner of the sky
+    const auto lum = [&] (int x, int y) {
+        const uint32_t p = a.picture().pixelAt (std::clamp (x, 0, W - 1), std::clamp (y, 0, H - 1));
+        return (int) ((p >> 16) & 255) + (int) ((p >> 8) & 255) + (int) (p & 255);
+    };
+    const float R = (float) H * 0.085f;
+    for (int i = 0; i < kNodes; ++i)
+    {
+        const auto pos = rig.app->map().position ((Node) i);
+        const int x = (int) (R * 1.3f + pos[0] * ((float) W - 2.6f * R)), y = (int) (R * 1.2f + pos[1] * ((float) H - 2.7f * R));
+        EXPECT (lum (x, y) > lum (2, 2) + 150);
+    }
+}
+
+KTEST (ResonaStage, FollowsTheScreensShape)
+{
+    StageRenderer s;
+    s.setShape (1280, 720);
+    EXPECT (s.picture().width() == 320 && s.picture().height() == 180);
+    s.setShape (1024, 768);
+    EXPECT (s.picture().height() == 240);
+    s.setShape (640, 480, 320);
+    EXPECT (s.picture().width() == 320 && s.picture().height() == 240);
 }

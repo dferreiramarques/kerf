@@ -60,6 +60,28 @@ saída and deriva. As in the web app, how far nodes are from each other sets how
 The setup page holds scale, root, voicing, both engines, the arpeggio, the input and its
 channels, and resetting the map.
 
+## An external screen (HDMI)
+
+Plug a TV or a projector into the handheld and Resona shows its stage there: the web app's
+projector view, the constellation without words (an aurora that follows the chord, the nodes as
+lights breathing smoke, each node's XY value as a small light beside it, sparks from vida to the
+engine that plays a beat, the drift's ghost). The controls never move away from the pad:
+
+- **Two screens** (the handheld's own and the external one): the controls stay on the handheld's
+  640x480 screen and the stage fills the other.
+- **The big screen alone** (the system turned the handheld's screen off for HDMI): the stage fills
+  it and the controls sit in a corner as a sharp, whole-pixel 640x480 panel (2x from 4K). The
+  panel fades out after `panel_seconds` (4) of rest and comes back with the first touch; on the
+  setup page, in the menu and in the help it stays.
+- Unplugged, everything goes back to the handheld's screen by itself. Screens are looked at when
+  SDL reports a change and every two seconds.
+
+`stage = auto` in `resona.cfg` does all this; `stage = off` never shows it; `stage = window` (or
+`--stage window`) opens it in a second window on a PC. On a PC, `--fullscreen` on a big monitor is
+the "big screen alone" case. The stage is drawn small (320x180 lights over a 160x90 background,
+in the screen's shape) and scaled up by the GPU, at 30 frames a second; the log says what it
+costs ("stage N % of a core").
+
 ## Input
 
 Resona uses Kerf's input code, as the Record page does: the system's audio inputs, and (with
@@ -70,16 +92,17 @@ again. Without any input, or with entrada off, the internal seed plays.
 ## Settings and files
 
 Next to the program: `resona.cfg` (audio buffer and rate, `usb_audio`, the input and its
-channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, the
-pad's axes and buttons), `resona-state.txt` (the sound: every parameter and the place of each
+channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, `stage`,
+`panel_seconds`, the pad's axes and buttons), `resona-state.txt` (the sound: every parameter and the place of each
 node, saved a second after a change and on quitting) and `resona-log.txt` (start-up, audio, and a line
 at 10 s and then every minute with the audio's share of one core, its worst block, and how often
-the input ran short or over). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
+the input ran short or over; the screens found, where the stage went and its share of a core). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
 
 ## Battery
 
 As in Kerf: 60 frames a second while something moves, 30 while an input is heard, 15 when nothing
-changes; an unchanged frame is not drawn again; the input is read every 10 ms. The sound is
+changes; an unchanged frame is not drawn again; the input is read every 10 ms. With an external
+screen the stage moves by itself, so it is drawn 30 times a second. The sound is
 rendered in the audio callback only.
 
 ## What was simplified from the web app
@@ -88,7 +111,9 @@ rendered in the audio callback only.
 - The reverb is the web app's convolution (3.2 s), done as a partitioned convolver.
 - The compressor follows Chromium's curve and makeup, with a simpler (one-pole) level detector.
 - No echo cancellation, so no speakers / headphones output choice: use headphones with a mic.
-- No projector, no slow rotation of the constellation, no particles.
+- The projector view is the stage on an external screen (above), with fewer puffs of smoke than
+  the web app's (at most 400, a little stronger each) and drawn at a low resolution. There is no
+  slow rotation of the constellation.
 - One input at a time; no looping of a sound file as the input.
 - The values that shape the sound (`VOC_MAKEUP`, `WET_MAKEUP`, `ENGINE_TRIM`, `P_DEFAULT`, `D`)
   are the web app's.
@@ -103,8 +128,8 @@ rendered in the audio callback only.
   the convolver against direct convolution, the engines, the harmony and pitch detector, that
   rendering never allocates, that the output does not depend on the host's buffer size, and that
   Resona sounds without a microphone.
-- Program: 14 interface tests (200 checks) and 4 scripted sessions (the nodes, the setup page and
-  menu, the seed without an input, listening to a pretend input), green with MSVC, GCC 14 and GCC
+- Program: 19 interface tests (243 checks) and 5 scripted sessions (the nodes, the setup page and
+  menu, the seed without an input, listening to a pretend input, the stage), green with MSVC, GCC 14 and GCC
   ASan + UBSan.
 - The Windows package made by `build-resona-release.sh` (Zig) ran on the PC with real audio
   (WASAPI, 48 kHz, 480-frame blocks): two scripted sessions with a pretend input (the checks
@@ -112,6 +137,16 @@ rendered in the audio callback only.
   a script, closed from the window, which wrote `resona.cfg` and `resona-state.txt`. It has not
   been played by hand with a pad or a real microphone.
 - The aarch64 build links (against a stand-in libSDL2, as Kerf's does) but has never been started.
+- The external screen: the stage's rules (where it goes for one or two screens, the panel's size
+  and fading) have unit tests, the stage itself has tests (each node lit where it is, the same
+  picture twice from the same seed) and a scripted session that uses the controls while it is
+  shown. On the PC (one 1920x1080 monitor) the Windows build ran with the stage in a second window
+  and full screen with the controls' panel on it (screenshot looked at); the stage cost 2.5 % of
+  a core there. **Two real screens at once have not been tried** (no second display on the test
+  PC), and nothing is known yet of what muOS tells SDL when HDMI is plugged into the RG35XX H:
+  whether it reports two screens, or one (the TV) at its own size, or keeps saying 640x480 while it
+  scales the picture to the TV. In the last case Resona cannot tell and shows only the controls,
+  as before. The log's `screens:` line says which.
 - CPU: the whole engine takes 4.1 % of one PC core at the defaults (4.2 % with an input, 6.1 % in
   the heaviest settings). The A53 is much slower; how much is not known until `resona_bench` runs
   on the device (qemu cannot tell). The budget is 30 to 40 % of one A53 core.

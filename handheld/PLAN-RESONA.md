@@ -138,7 +138,15 @@ happens at each step; `resona/resona-log.txt` and `resona/log.txt` hold the deta
    battery before and after, and the same for Kerf's sequencer if you have a figure for it.
 10. **Quit and come back.** Hold Select + Start for one second: back in Ports. Start again: the
     nodes are where you left them and the sound is the same.
-11. **Kerf still fine.** Start Kerf and open a project: nothing changed there.
+11. **HDMI.** With Resona running, plug in a TV. Note the `screens:` and `stage:` lines that
+    appear in `resona-log.txt`. Expected: the constellation on the TV and the controls on the
+    handheld (two screens), or the constellation on the TV with the controls in a corner that
+    fades after 4 s and comes back at a touch (TV alone). Check that every button and both sticks
+    still work, that the sound has no new clicks, and the "stage N % of a core" line after a
+    minute. Unplug: everything back on the handheld. Also start Resona with the TV already
+    plugged in. If the TV only mirrors the 640x480 controls, send the log: muOS then hides the
+    second screen from SDL.
+12. **Kerf still fine.** Start Kerf and open a project: nothing changed there.
 
 ## Progress
 
@@ -191,6 +199,14 @@ README, screenshot), `RESONA.md` (with "What has been tested": nothing on a devi
 `RESONA-CHANGELOG.md`, version 0.1.0; both zips build with `tools/build-resona-release.sh` (the
 PortMaster one carries `resona_bench.aarch64`). The log now gives the audio's CPU share (4.7 % on
 the PC). Renders in `dist/resona-renders/` (not committed): seed rms -21.4 dBFS, hummed input -16.0.
+
+**External screen (2026-12-04, after phase 6, David's request).** `stage.h/.cpp`: the web
+app's projector view as a stage for HDMI, drawn as a 160x90 background plus 320x180 lights that
+the GPU stretches and adds (0.48 ms a frame on the PC; it was 3.5 ms with one full-size float
+layer); `planStage` puts it on the other screen, in a second window (`stage = window`), or full
+screen with the controls as a fading whole-pixel panel when the TV is the only screen; screens
+are re-read on SDL display events and every 2 s. 19 UI tests / 243 checks and a stage script;
+ctest 31/31 MSVC, 34/34 GCC and ASan. Not seen on two real screens nor on the device.
 
 **Phase 6 (2026-12-04).** The device checklist above (install, the bench first, sticks, buttons,
 every node, USB microphone, ten minutes with the log's CPU line, battery, saving, Kerf unchanged).

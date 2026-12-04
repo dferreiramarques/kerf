@@ -9,4 +9,8 @@
   saved by itself.
 - Listens to the input the Record page of Kerf would use (including USB microphones without a
   kernel driver), or to a hum of its own when there is none.
+- **An external screen shows the stage** (the web app's projector view): with HDMI plugged in, the
+  constellation fills the TV while the controls stay on the handheld's screen, or, when the TV is
+  the only screen, sit in a corner panel that fades when the controls rest. Unplugging brings
+  everything back. `stage` and `panel_seconds` in `resona.cfg`; `--stage window` on a PC.
 - Not yet started on a handheld; see "What has been tested" in RESONA.md.

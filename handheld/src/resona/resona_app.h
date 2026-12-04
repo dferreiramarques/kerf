@@ -53,6 +53,7 @@ namespace kerf::resona::app
         // a message), or an input is open (its sound must be read often enough).
         bool animating() const noexcept;
         bool listening() const noexcept { return listener_.present(); }
+        bool drifting() const noexcept { return drifting_; }   // the drift's ghost is away from deriva
 
         // Keeps the sound and the settings now (also done a moment after each change, and at the end).
         void saveNow();

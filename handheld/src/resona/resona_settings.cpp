@@ -101,6 +101,7 @@ namespace kerf::resona::app
         stickSpeed = std::clamp (stickSpeed, 0.1f, 2.0f);
         deadzone = std::clamp (deadzone, 0.05f, 0.6f);
         windowScale = std::clamp (windowScale, 1, 4);
+        panelSeconds = std::clamp (panelSeconds, 0, 600);
         cleanName (input);
         cleanName (channels);
         for (auto& a : joyAxis) a = std::clamp (a, 0, 31);
@@ -123,6 +124,9 @@ namespace kerf::resona::app
         o << "fullscreen = " << (fullscreen ? 1 : 0) << "\n";
         o << "window_scale = " << windowScale << "\n";
         o << "power_save = " << (powerSave ? 1 : 0) << "   # 1 = fewer frames when nothing moves on screen (saves battery)\n";
+        o << "stage = " << (stage == StageSetting::off ? "off" : (stage == StageSetting::window ? "window" : "auto"))
+          << "   # the picture for an external screen (HDMI): auto, window (a second window on a PC) or off\n";
+        o << "panel_seconds = " << panelSeconds << "   # HDMI only: hide the controls on the big screen after this many quiet seconds (0 = never)\n";
         o << "joy_axis_lx = " << joyAxis[0] << "\n";
         o << "joy_axis_ly = " << joyAxis[1] << "\n";
         o << "joy_axis_rx = " << joyAxis[2] << "\n";
@@ -149,6 +153,8 @@ namespace kerf::resona::app
             else if (key == "fullscreen" && parseBool (value, b)) s.fullscreen = b;
             else if (key == "window_scale" && parseInt (value, i)) s.windowScale = i;
             else if (key == "power_save" && parseBool (value, b)) s.powerSave = b;
+            else if (key == "stage") s.stage = value == "off" ? StageSetting::off : (value == "window" ? StageSetting::window : StageSetting::automatic);
+            else if (key == "panel_seconds" && parseInt (value, i)) s.panelSeconds = i;
             else if (key == "joy_axis_lx" && parseInt (value, i)) s.joyAxis[0] = i;
             else if (key == "joy_axis_ly" && parseInt (value, i)) s.joyAxis[1] = i;
             else if (key == "joy_axis_rx" && parseInt (value, i)) s.joyAxis[2] = i;

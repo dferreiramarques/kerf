@@ -3,12 +3,13 @@
 // WAV file) at a fixed 60 frames per second, so the program can be tested and looked at anywhere.
 //
 //   resona_headless --script test.txt [--audio-out out.wav] [--fake-input] [--seed N]
-//                   [--state resona-state.txt] [--frames-max N]
+//                   [--state resona-state.txt] [--frames-max N] [--stage WxH]
 //
 // --fake-input pretends Kerf's four test inputs (a USB microphone that sings a tone, a silent
 // receiver, a 12-channel mixer and a broken one). Without it there is no input and Resona listens
 // to its seed. Nothing is saved: the settings and the state are the defaults unless --state names
-// a state file to start from (it is read, never written).
+// a state file to start from (it is read, never written). --stage draws the external screen's
+// picture too, for a screen of that size (e.g. 1920x1080), so scripts can use stageshot.
 
 #include <cmath>
 #include <cstdio>
@@ -28,6 +29,7 @@
 #include "path_util.h"
 #include "resona/resona_app.h"
 #include "resona/resona_script.h"
+#include "resona/stage.h"
 #include "sample.h"
 
 using namespace kerf::resona;
@@ -38,6 +40,7 @@ using kerf::ui::PadTracker;
 int main (int argc, char** argv)
 {
     std::string scriptPath, audioOut, statePath;
+    int stageW = 0, stageH = 0;
     bool fakeInput = false;
     uint32_t seed = 1;
     long maxFrames = 60 * 600;
@@ -53,12 +56,19 @@ int main (int argc, char** argv)
         else if (a == "--seed") seed = (uint32_t) std::strtoul (next().c_str(), nullptr, 10);
         else if (a == "--state") statePath = next();
         else if (a == "--frames-max") maxFrames = std::atol (next().c_str());
+        else if (a == "--stage")
+        {
+            const std::string v = next();
+            const auto x = v.find ('x');
+            stageW = std::atoi (v.substr (0, x).c_str());
+            stageH = x == std::string::npos ? 0 : std::atoi (v.substr (x + 1).c_str());
+        }
         else { std::fprintf (stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
 
     if (scriptPath.empty())
     {
-        std::fprintf (stderr, "usage: resona_headless --script file [--audio-out out.wav] [--fake-input] [--seed N] [--state file] [--frames-max N]\n");
+        std::fprintf (stderr, "usage: resona_headless --script file [--audio-out out.wav] [--fake-input] [--seed N] [--state file] [--frames-max N] [--stage WxH]\n");
         return 2;
     }
 
@@ -101,6 +111,14 @@ int main (int argc, char** argv)
         return 2;
     }
 
+    std::unique_ptr<StageRenderer> stage;
+    if (stageW > 0 && stageH > 0)
+    {
+        stage = std::make_unique<StageRenderer> (seed);
+        stage->setShape (stageW, stageH);
+    }
+    runner.setStage ([&]() -> const Canvas* { return stage ? &stage->picture() : nullptr; });
+
     Canvas canvas (kScreenW, kScreenH);
     PadTracker tracker;
     const float dt = 1.0f / 60.0f;
@@ -130,6 +148,8 @@ int main (int argc, char** argv)
             captured.insert (captured.end(), block.begin(), block.end());
 
         app.draw (canvas);
+        if (stage)
+            stage->frame (stageViewOf (app), dt);
         runner.afterFrame (canvas);
         if (runner.finished() || app.wantsQuit())
             break;

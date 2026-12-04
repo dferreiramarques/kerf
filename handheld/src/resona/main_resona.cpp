@@ -42,6 +42,7 @@
 #include "path_util.h"
 #include "resona/resona_app.h"
 #include "resona/resona_script.h"
+#include "resona/stage.h"
 #include "resona/version.h"
 #include "sdl_audio_input.h"
 #include "sdl_input.h"
@@ -84,7 +85,7 @@ namespace
 
     struct Options
     {
-        std::string configPath, statePath, scriptPath;
+        std::string configPath, statePath, scriptPath, stage;
         int fullscreen = -1, scale = 0;
         long maxFrames = 0;
         bool help = false, version = false, noAudio = false, noInput = false, fakeInput = false;
@@ -99,6 +100,7 @@ namespace
                      "  --config FILE              settings (default: resona.cfg next to the program)\n"
                      "  --state FILE               the sound (default: resona-state.txt next to the program)\n"
                      "  --script FILE              run a test script instead of waiting for input\n"
+                     "  --stage auto|window|off    the picture for an external screen (default: stage in resona.cfg)\n"
                      "  --frames-max N             quit after N frames\n"
                      "  --no-audio                 do not open the sound device\n"
                      "  --no-input                 no microphones: Resona listens to its seed\n"
@@ -124,6 +126,7 @@ namespace
             else if (a == "--config") { if (! value (o.configPath)) return false; }
             else if (a == "--state") { if (! value (o.statePath)) return false; }
             else if (a == "--script") { if (! value (o.scriptPath)) return false; }
+            else if (a == "--stage") { if (! value (o.stage)) return false; }
             else if (a == "--frames-max") { if (! value (v)) return false; o.maxFrames = std::atol (v.c_str()); }
             else if (a == "--no-audio") o.noAudio = true;
             else if (a == "--no-input") o.noInput = true;
@@ -199,13 +202,15 @@ namespace
         }
     };
 
-    bool openVideo (Video& v, bool fullscreen, int scale)
+    // `display`: the screen the controls go on (the handheld's own when another one is plugged in).
+    bool openVideo (Video& v, bool fullscreen, int scale, int display)
     {
         SDL_Rect usable;
-        if (! fullscreen && SDL_GetDisplayUsableBounds (0, &usable) == 0 && usable.w > 0)
+        if (! fullscreen && SDL_GetDisplayUsableBounds (display, &usable) == 0 && usable.w > 0)
             scale = std::min (scale, std::max (1, std::min ((usable.w - 40) / kScreenW, (usable.h - 60) / kScreenH)));
         Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-        v.window = SDL_CreateWindow ("Resona", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kScreenW * scale, kScreenH * scale, flags);
+        v.window = SDL_CreateWindow ("Resona", (int) SDL_WINDOWPOS_CENTERED_DISPLAY (display), (int) SDL_WINDOWPOS_CENTERED_DISPLAY (display),
+                                     kScreenW * scale, kScreenH * scale, flags);
         if (v.window == nullptr)
         {
             fatal (std::string ("Could not open a window: ") + SDL_GetError());
@@ -230,6 +235,158 @@ namespace
         }
         SDL_ShowCursor (fullscreen ? SDL_DISABLE : SDL_ENABLE);
         return true;
+    }
+
+    // ------------------------------------------------------------------------------- the stage
+    //
+    // The picture for an external screen (stage.h). planStage() says where it goes; StageHost opens
+    // and closes what that needs: a window of its own on the other screen (or, on a PC asked for
+    // it, a second window), or, when the big screen is the only one (HDMI took the place of the
+    // handheld's), the stage over the whole of it with the controls in a panel on top. Screens
+    // coming and going are noticed (SDL's display events, and a look every two seconds).
+    // Only SDL 2.0.5 functions are used, as in the rest of the program: the firmware's SDL may be old.
+
+    std::vector<ScreenSize> screens()
+    {
+        std::vector<ScreenSize> out;
+        const int n = SDL_GetNumVideoDisplays();
+        for (int i = 0; i < n; ++i)
+        {
+            SDL_DisplayMode m;
+            if (SDL_GetDesktopDisplayMode (i, &m) == 0)
+                out.push_back ({ m.w, m.h });
+        }
+        return out;
+    }
+
+    std::string describe (const std::vector<ScreenSize>& list)
+    {
+        std::string t;
+        for (const auto& d : list)
+            t += (t.empty() ? "" : " + ") + std::to_string (d.w) + "x" + std::to_string (d.h);
+        return t.empty() ? std::string ("none") : t;
+    }
+
+    struct StageHost
+    {
+        StagePlan plan;
+        SDL_Window* window = nullptr;          // its own window (otherScreen, window)
+        SDL_Renderer* renderer = nullptr;      // that window's, or the controls' one (inset)
+        SDL_Texture* texture = nullptr;        // the background (sky, smoke, glows)
+        SDL_Texture* lights = nullptr;         // the sharp lights, added on top
+        StageRenderer art { (uint32_t) SDL_GetTicks() | 1u };
+        int outW = 0, outH = 0;
+        double sinceDraw = 1.0;
+        bool closedByHand = false;             // its window was closed: not again until the screens change
+
+        ~StageHost() { close(); }
+
+        bool shown() const noexcept { return plan.mode != StageMode::none && texture != nullptr; }
+
+        void close()
+        {
+            if (texture != nullptr) SDL_DestroyTexture (texture);
+            if (lights != nullptr) SDL_DestroyTexture (lights);
+            if (window != nullptr)
+            {
+                if (renderer != nullptr) SDL_DestroyRenderer (renderer);
+                SDL_DestroyWindow (window);
+            }
+            texture = nullptr;
+            lights = nullptr;
+            renderer = nullptr;
+            window = nullptr;
+            plan = {};
+            outW = outH = 0;
+        }
+
+        // the texture follows the size of what it is drawn on
+        bool fitTexture()
+        {
+            int w = 0, h = 0;
+            if (renderer == nullptr || SDL_GetRendererOutputSize (renderer, &w, &h) != 0 || w <= 0 || h <= 0)
+                return false;
+            if (texture != nullptr && w == outW && h == outH)
+                return true;
+            outW = w;
+            outH = h;
+            art.setShape (w, h);
+            if (texture != nullptr)
+                SDL_DestroyTexture (texture);
+            if (lights != nullptr)
+                SDL_DestroyTexture (lights);
+            SDL_SetHint (SDL_HINT_RENDER_SCALE_QUALITY, "linear");      // the stage is soft: scaled smoothly
+            texture = SDL_CreateTexture (renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, art.background().width(), art.background().height());
+            lights = SDL_CreateTexture (renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, art.lights().width(), art.lights().height());
+            SDL_SetHint (SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+            if (lights != nullptr)
+                SDL_SetTextureBlendMode (lights, SDL_BLENDMODE_ADD);   // black adds nothing
+            sinceDraw = 1.0;
+            return texture != nullptr && lights != nullptr;
+        }
+    };
+
+    void controlsOnDisplay (Video& video, int display, bool fullscreen)
+    {
+        if (SDL_GetWindowDisplayIndex (video.window) == display)
+            return;
+        // a fullscreen window keeps to its screen: out of fullscreen, moved, back in
+        if (fullscreen)
+            SDL_SetWindowFullscreen (video.window, 0);
+        SDL_SetWindowPosition (video.window, (int) SDL_WINDOWPOS_CENTERED_DISPLAY (display), (int) SDL_WINDOWPOS_CENTERED_DISPLAY (display));
+        if (fullscreen)
+            SDL_SetWindowFullscreen (video.window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+
+    // Puts things where `plan` says. The controls' renderer is put back as it was first.
+    void applyStage (StageHost& stage, Video& video, const StagePlan& plan, bool fullscreen)
+    {
+        stage.close();
+        SDL_RenderSetLogicalSize (video.renderer, kScreenW, kScreenH);
+        SDL_RenderSetIntegerScale (video.renderer, SDL_TRUE);
+        SDL_SetTextureBlendMode (video.texture, SDL_BLENDMODE_NONE);
+        SDL_SetTextureAlphaMod (video.texture, 255);
+
+        if (plan.mode == StageMode::otherScreen || plan.mode == StageMode::window)
+        {
+            if (plan.mode == StageMode::otherScreen)
+                controlsOnDisplay (video, plan.controlsDisplay, fullscreen);
+            const bool full = plan.mode == StageMode::otherScreen;
+            const int at = full ? (int) SDL_WINDOWPOS_CENTERED_DISPLAY (plan.stageDisplay) : (int) SDL_WINDOWPOS_UNDEFINED;
+            stage.window = SDL_CreateWindow ("Resona \xE2\x80\x94 palco", at, at, 960, 540,
+                                             SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+            if (stage.window == nullptr)
+            {
+                logLine ("stage: cannot open its window: %s", SDL_GetError());
+                return;
+            }
+            for (Uint32 f : { (Uint32) (SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC), (Uint32) SDL_RENDERER_ACCELERATED, (Uint32) SDL_RENDERER_SOFTWARE })
+                if ((stage.renderer = SDL_CreateRenderer (stage.window, -1, f)) != nullptr)
+                    break;
+            if (full)
+                SDL_ShowCursor (SDL_DISABLE);
+            SDL_RaiseWindow (video.window);     // the controls keep the keyboard
+        }
+        else if (plan.mode == StageMode::inset)
+        {
+            stage.renderer = video.renderer;
+            SDL_RenderSetLogicalSize (video.renderer, 0, 0);
+            SDL_RenderSetIntegerScale (video.renderer, SDL_FALSE);
+            SDL_SetTextureBlendMode (video.texture, SDL_BLENDMODE_BLEND);
+        }
+        else
+            return;
+
+        stage.plan = plan;
+        if (! stage.fitTexture())
+        {
+            logLine ("stage: cannot draw on the other screen: %s", SDL_GetError());
+            stage.close();
+            applyStage (stage, video, {}, fullscreen);
+            return;
+        }
+        logLine ("stage: %s, drawn %dx%d (lights) on %dx%d, shown %dx%d", plan.mode == StageMode::otherScreen ? "on the other screen" : (plan.mode == StageMode::window ? "in a second window" : "full screen, the controls in a panel on it"),
+                 stage.art.lights().width(), stage.art.lights().height(), stage.art.background().width(), stage.art.background().height(), stage.outW, stage.outH);
     }
 
     // ------------------------------------------------------------------------- power save
@@ -336,8 +493,14 @@ namespace
 
         Video video;
         bool isFullscreen = settings.fullscreen;
-        if (! openVideo (video, isFullscreen, isFullscreen ? 1 : settings.windowScale))
+        // The screens there are: with a second one (HDMI) the controls go on the handheld's own.
+        std::vector<ScreenSize> knownScreens = screens();
+        StagePlan plan = planStage (settings.stage, knownScreens, isFullscreen);
+        logLine ("screens: %s", describe (knownScreens).c_str());
+        if (! openVideo (video, isFullscreen, isFullscreen ? 1 : settings.windowScale, plan.mode == StageMode::otherScreen ? plan.controlsDisplay : 0))
             return 1;
+        StageHost stage;
+        applyStage (stage, video, plan, isFullscreen);
 
         PadTracker tracker;
         const kerf::ui::Config padCfg = settings.padConfig();
@@ -370,6 +533,7 @@ namespace
         if (! scriptText.empty())
         {
             runner = std::make_unique<ResonaScript> (app, [&] { return lastPeak; });
+            runner->setStage ([&]() -> const Canvas* { return stage.shown() ? &stage.art.picture() : nullptr; });
             std::string err;
             if (! runner->parse (scriptText, err))
             {
@@ -392,7 +556,12 @@ namespace
         bool mustPresent = true;
         double quietSince = (double) last / (double) freq;
         double fps = kActiveFps;
-        double nextStats = 10.0, started = (double) last / (double) freq;
+        double nextStats = 10.0, started = (double) last / (double) freq, lastStatsAt = 0.0;
+        bool replan = false;
+        double nextScreenLook = 2.0;
+        double lastTouch = started;              // for the controls' panel on a big screen
+        Uint64 stageTicks = 0;                   // time spent drawing the stage (for the log)
+        int panelAlpha = -1;
 
         while (! app.wantsQuit())
         {
@@ -402,6 +571,21 @@ namespace
             {
                 if (e.type == SDL_WINDOWEVENT || e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET)
                     mustPresent = true;
+                if (e.type == SDL_DISPLAYEVENT)
+                    replan = true;
+                if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)
+                {
+                    // closing the stage's window closes the stage; closing the controls quits
+                    if (stage.window != nullptr && e.window.windowID == SDL_GetWindowID (stage.window))
+                    {
+                        applyStage (stage, video, {}, isFullscreen);
+                        stage.closedByHand = true;
+                        logLine ("stage: its window was closed");
+                    }
+                    else
+                        tracker.requestQuit();
+                    continue;
+                }
                 if (e.type == SDL_KEYDOWN && e.key.repeat == 0)
                 {
                     const bool altEnter = (e.key.keysym.mod & KMOD_ALT) != 0 && e.key.keysym.scancode == SDL_SCANCODE_RETURN;
@@ -412,6 +596,7 @@ namespace
                         SDL_SetWindowFullscreen (video.window, isFullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                         SDL_ShowCursor (isFullscreen ? SDL_DISABLE : SDL_ENABLE);
                         mustPresent = true;
+                        replan = true;
                         continue;
                     }
                 }
@@ -431,6 +616,59 @@ namespace
             if (runner)
                 runner->afterFrame (canvas);
 
+            // The screens: looked at when SDL says they changed, after F11, and every two seconds.
+            const double clock = (double) SDL_GetPerformanceCounter() / (double) freq - started;
+            if (clock >= nextScreenLook)
+            {
+                nextScreenLook = clock + 2.0;
+                replan = true;
+            }
+            if (replan)
+            {
+                replan = false;
+                const auto nowScreens = screens();
+                if (nowScreens != knownScreens)
+                {
+                    logLine ("screens: %s", describe (nowScreens).c_str());
+                    knownScreens = nowScreens;
+                    stage.closedByHand = false;
+                }
+                StagePlan want = planStage (settings.stage, knownScreens, isFullscreen);
+                if (stage.closedByHand)
+                    want = {};
+                if (want.mode != stage.plan.mode || want.controlsDisplay != stage.plan.controlsDisplay || want.stageDisplay != stage.plan.stageDisplay)
+                {
+                    applyStage (stage, video, want, isFullscreen);
+                    mustPresent = true;
+                }
+                else if (stage.shown())
+                    stage.fitTexture();                 // its window may have changed size
+            }
+
+            // The stage: 30 frames a second while it is shown.
+            bool stageFrame = false;
+            if (stage.shown())
+            {
+                stage.sinceDraw += dt;
+                if (stage.sinceDraw >= 1.0 / 30.0 - 0.002)
+                {
+                    const Uint64 t0 = SDL_GetPerformanceCounter();
+                    stage.art.frame (stageViewOf (app), (float) std::min (stage.sinceDraw, 0.1));
+                    stage.sinceDraw = 0.0;
+                    SDL_UpdateTexture (stage.texture, nullptr, stage.art.background().pixels(), stage.art.background().pitchBytes());
+                    SDL_UpdateTexture (stage.lights, nullptr, stage.art.lights().pixels(), stage.art.lights().pitchBytes());
+                    stageTicks += SDL_GetPerformanceCounter() - t0;
+                    stageFrame = true;
+                }
+            }
+
+            // On a big screen alone, the controls are a panel over the stage: shown while they are
+            // used (and on the setup page, the menu or the help), faded out a while after.
+            const double nowSecs = (double) SDL_GetPerformanceCounter() / (double) freq;
+            if (padBusy (pad, settings.deadzone) || app.page() != Page::nodes || app.menuOpen() || app.helpOpen())
+                lastTouch = nowSecs;
+            const int alpha = stage.plan.mode == StageMode::inset ? panelAlpha (nowSecs - lastTouch, settings.panelSeconds) : 255;
+
             const size_t pixels = (size_t) kScreenW * (size_t) kScreenH;
             bool present = true;
             if (powerSave)
@@ -440,13 +678,47 @@ namespace
                 else
                     shown.assign (canvas.pixels(), canvas.pixels() + pixels);
             }
-            if (present)
+            if (stage.plan.mode == StageMode::inset && stage.shown())
             {
-                SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
-                SDL_RenderClear (video.renderer);
-                SDL_RenderCopy (video.renderer, video.texture, nullptr, nullptr);
-                SDL_RenderPresent (video.renderer);
-                mustPresent = false;
+                // one screen: the stage under the panel, sent whenever either changed
+                if (present)
+                    SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
+                if (present || stageFrame || alpha != panelAlpha)
+                {
+                    SDL_SetRenderDrawColor (video.renderer, 0, 0, 0, 255);
+                    SDL_RenderClear (video.renderer);
+                    SDL_RenderCopy (video.renderer, stage.texture, nullptr, nullptr);
+                    SDL_RenderCopy (video.renderer, stage.lights, nullptr, nullptr);
+                    if (alpha > 0)
+                    {
+                        const PanelRect r = insetPanel (stage.outW, stage.outH);
+                        const SDL_Rect dst { r.x, r.y, r.w, r.h };
+                        SDL_SetTextureAlphaMod (video.texture, (Uint8) alpha);
+                        SDL_RenderCopy (video.renderer, video.texture, nullptr, &dst);
+                    }
+                    SDL_RenderPresent (video.renderer);
+                    mustPresent = false;
+                    panelAlpha = alpha;
+                }
+            }
+            else
+            {
+                if (present)
+                {
+                    SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
+                    SDL_RenderClear (video.renderer);
+                    SDL_RenderCopy (video.renderer, video.texture, nullptr, nullptr);
+                    SDL_RenderPresent (video.renderer);
+                    mustPresent = false;
+                }
+                if (stageFrame && stage.window != nullptr)
+                {
+                    SDL_SetRenderDrawColor (stage.renderer, 0, 0, 0, 255);
+                    SDL_RenderClear (stage.renderer);
+                    SDL_RenderCopy (stage.renderer, stage.texture, nullptr, nullptr);
+                    SDL_RenderCopy (stage.renderer, stage.lights, nullptr, nullptr);
+                    SDL_RenderPresent (stage.renderer);
+                }
             }
 
             ++frame;
@@ -463,6 +735,11 @@ namespace
                 const uint64_t busy = link.busyTicks.exchange (0), made = link.frames.exchange (0);
                 const int worst = link.worstPermille.exchange (0);
                 const double cpu = made > 0 && link.ticksPerFrame > 0.0 ? 100.0 * (double) busy / (link.ticksPerFrame * (double) made) : 0.0;
+                if (stageTicks > 0)
+                    logLine ("t=%.0f s: stage %.1f %% of a core (%s)", t, 100.0 * (double) stageTicks / (double) freq / (t - lastStatsAt),
+                             describe (knownScreens).c_str());
+                stageTicks = 0;
+                lastStatsAt = t;
                 logLine ("t=%.0f s: audio %.1f %% of a core (worst block %.0f %%), %u chords, %u notes, %d voices, %d grains, peak %.2f, input %s, fifo dropped %llu starved %llu",
                          t, cpu, worst / 10.0, (unsigned) st.chords.load(), (unsigned) (st.notes[0].load() + st.notes[1].load()), st.voices.load(), st.grains.load(),
                          st.outPeak.load(), app.listening() ? "yes" : "seed", (unsigned long long) fifo.dropped(), (unsigned long long) fifo.starved());
@@ -477,6 +754,8 @@ namespace
                     fps = kActiveFps;
                 else
                     fps = app.listening() ? kListeningFps : kQuietFps;
+                if (stage.shown())
+                    fps = std::max (fps, 30.0);         // the stage moves by itself
             }
 
             const double target = 1.0 / fps;
@@ -569,6 +848,11 @@ int main (int argc, char** argv)
     if (opt.fullscreen >= 0) settings.fullscreen = opt.fullscreen == 1;
     if (opt.scale > 0) settings.windowScale = std::clamp (opt.scale, 1, 4);
 
+    if (! opt.stage.empty())
+        settings.stage = opt.stage == "off" ? StageSetting::off : (opt.stage == "window" ? StageSetting::window : StageSetting::automatic);
+
+    // two fullscreen windows (controls, stage): neither may hide itself when the other takes the focus
+    SDL_SetHint (SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
     if (SDL_Init (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0)
     {
         fatal (std::string ("Could not start SDL: ") + SDL_GetError());
