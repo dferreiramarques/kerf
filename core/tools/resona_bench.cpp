@@ -12,12 +12,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "resona/character.h"
 #include "resona/convolver.h"
+#include "resona/constellation.h"
 #include "resona/dsp.h"
+#include "resona/resona_engine.h"
 #include "resona/synth.h"
 #include "resona/vocoder.h"
 
@@ -280,5 +283,36 @@ int main (int argc, char** argv)
     }
 
     std::printf ("  %-44s %6.2f %%\n", "sum of Resona's classes above", total);
+
+    // the whole graph, as the program runs it (input: the bench's noise, or the internal seed)
+    std::printf ("The whole engine (ResonaEngine::render):\n");
+    auto whole = [&] (const char* name, EngineState s) {
+        auto e = std::make_unique<ResonaEngine>();
+        e->prepare (rate, 77, s);
+        std::vector<float> out ((size_t) block * 2);
+        const double pct = timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+            e->render (out.data(), n, s.inputPresent ? l : nullptr);
+            l[0] = out[0];
+            r[(size_t) n - 1] = out[(size_t) n * 2 - 1];
+        });
+        std::printf ("  %-44s %6.2f %%   (notes %u, grains now %d)\n", name, pct,
+                     (unsigned) (e->status().notes[0].load() + e->status().notes[1].load()), e->status().grains.load());
+    };
+    {
+        EngineState s;
+        Constellation c;
+        s.d = c.derive (s.p);
+        whole ("defaults, no microphone (seed)", s);
+        s.inputPresent = true;
+        whole ("defaults, microphone (noise)", s);
+        // the heaviest corners: every colour, dense notes and grains, a vocoder engine
+        s.p.move = 1.0f;
+        s.p.texture = 1.0f;
+        s.p.size = 0.0f;
+        s.p.engB = EngineType::vocoder;
+        s.d.charPcm = s.d.charFm = s.d.charGrain = s.d.charNoise = 0.25f;
+        s.d.beatA = s.d.beatB = 0.12f;
+        whole ("worst case: all colours, dense notes, grains", s);
+    }
     return 0;
 }

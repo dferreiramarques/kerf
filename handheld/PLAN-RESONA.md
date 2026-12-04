@@ -136,6 +136,15 @@ in phrases with rests, deterministic) and `constellation` (positions, ndist, com
 deriva sweep). 36 tests / 1211 checks green on MSVC, GCC, ASan+UBSan and aarch64 under qemu. The
 timers (lifeStep, beatLoop, scheduler) moved to phase 3, where the engine runs them per block.
 
+**Phase 3 (2026-12-04).** `space` (chorus, feedback delay with its tone filter, pre-delay minus the
+convolver's latency, the convolution, Chromium's compressor curve and makeup with a simplified
+one-pole detector) and `ResonaEngine` (the whole graph, the timers on exact samples, a triple-buffer
+mailbox from the UI, status atomics; always kSub blocks, so the output is the same for any host
+buffer and late by 32 samples; clamped to +-1 after the limiter, as the browser's output is).
+46 tests / 193241 checks green on MSVC, GCC 14, GCC ASan+UBSan and aarch64 under qemu. Whole engine, MSVC on the PC, % of one
+core: defaults 4.1 (seed) / 4.2 (mic), worst case (every colour, dense notes, grains) 6.1. Tools:
+`resona_render` (WAV, headless, deterministic, optional input WAV, `--set name=value`).
+
 ## Tools
 
 - Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless; no SDL2 found yet.

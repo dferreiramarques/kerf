@@ -22,8 +22,8 @@ using namespace kerf::resona;
 #if defined(__GNUC__) && ! defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
-static std::atomic<bool> g_countAllocs { false };
-static std::atomic<int> g_allocs { 0 };
+std::atomic<bool> g_countAllocs { false };   // also used by test_resona_engine.cpp
+std::atomic<int> g_allocs { 0 };
 
 void* operator new (std::size_t n)
 {
