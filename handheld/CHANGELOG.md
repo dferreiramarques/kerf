@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.2
 
 - **Uses less battery when nothing moves.** Kerf drew and sent 60 full frames a second to the
   screen all the time. Now (new setting `power_save = 1` in `kerf.cfg`, on by default) it draws 60
