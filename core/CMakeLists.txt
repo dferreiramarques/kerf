@@ -48,6 +48,8 @@ add_library(resona_core STATIC
     src/resona/character.cpp
     src/resona/convolver.cpp
     src/resona/fft.cpp
+    src/resona/harmony.cpp
+    src/resona/pitch.cpp
     src/resona/synth.cpp)
 
 target_compile_features(resona_core PUBLIC cxx_std_20)
@@ -92,6 +94,7 @@ if(KERF_BUILD_CORE_TESTS)
 
     add_executable(resona_core_tests
         tests/test_resona_dsp.cpp
+        tests/test_resona_harmony.cpp
         tests/test_resona_synth.cpp)
     target_link_libraries(resona_core_tests PRIVATE resona_core kerf_test_main)
 

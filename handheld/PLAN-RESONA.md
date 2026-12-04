@@ -129,6 +129,13 @@ holds P_DEFAULT and D. 25 tests / 109 checks green on MSVC, GCC 14, GCC ASan+UBS
 under qemu; rendering allocates nothing (counted). Bench (MSVC, PC): engines 0.66 %, 16 plucks
 1.14 %, vocoder 0.31 %, character all on 0.29 %. Oscillators start in phase, as in Web Audio.
 
+**Phase 2 (2026-12-04).** `harmony` (scales, chordShape, voicing, chooseDegree, chordPeriod,
+buildArp, snapToScale, labels), `pitch` (the NSDF detector of capture-worklet.js and onBlock's room
+analysis, with a 6 s history ring), `grains` (24-grain pool), `seed` (the internal hum: scale notes
+in phrases with rests, deterministic) and `constellation` (positions, ndist, computeDerived,
+deriva sweep). 36 tests / 1211 checks green on MSVC, GCC, ASan+UBSan and aarch64 under qemu. The
+timers (lifeStep, beatLoop, scheduler) moved to phase 3, where the engine runs them per block.
+
 ## Tools
 
 - Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless; no SDL2 found yet.
