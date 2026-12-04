@@ -561,7 +561,7 @@ namespace
         double nextScreenLook = 2.0;
         double lastTouch = started;              // for the controls' panel on a big screen
         Uint64 stageTicks = 0;                   // time spent drawing the stage (for the log)
-        int panelAlpha = -1;
+        int shownAlpha = -1;                     // the panel's opacity on screen now
 
         while (! app.wantsQuit())
         {
@@ -683,7 +683,7 @@ namespace
                 // one screen: the stage under the panel, sent whenever either changed
                 if (present)
                     SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
-                if (present || stageFrame || alpha != panelAlpha)
+                if (present || stageFrame || alpha != shownAlpha)
                 {
                     SDL_SetRenderDrawColor (video.renderer, 0, 0, 0, 255);
                     SDL_RenderClear (video.renderer);
@@ -698,7 +698,7 @@ namespace
                     }
                     SDL_RenderPresent (video.renderer);
                     mustPresent = false;
-                    panelAlpha = alpha;
+                    shownAlpha = alpha;
                 }
             }
             else
