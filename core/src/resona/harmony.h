@@ -20,7 +20,7 @@ namespace kerf::resona
     };
 
     const ScaleDef& scaleDef (Scale s) noexcept;
-    const char* scaleName (Scale s) noexcept;       // the web app's Portuguese names
+    const char* scaleName (Scale s) noexcept;       // in English (the web app's are Portuguese)
     const char* noteName (int pc) noexcept;          // C, C#, ...
 
     // scaleNote(idx): semitones of scale degree idx (any integer; wraps by octaves).

@@ -23,8 +23,8 @@ namespace kerf::resona
             { 6, { 0, 2, 4, 6, 8, 10 } },        // wholeTone
         };
 
-        constexpr const char* kScaleNames[kScales] = { "maior", "menor", "menor harm.", "dórica", "frígia", "lídia",
-                                                       "mixolídia", "penta maior", "penta menor", "tons inteiros" };
+        constexpr const char* kScaleNames[kScales] = { "major", "minor", "harm. minor", "dorian", "phrygian", "lydian",
+                                                       "mixolydian", "major penta", "minor penta", "whole tone" };
         constexpr const char* kNotes[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         constexpr float kDegWeight7[7] = { 2.4f, 0.5f, 0.8f, 1.3f, 1.3f, 1.1f, 0.35f };   // I ii iii IV V vi vii
         constexpr const char* kRoman[7] = { "I", "II", "III", "IV", "V", "VI", "VII" };

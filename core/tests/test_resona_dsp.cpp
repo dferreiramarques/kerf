@@ -95,7 +95,7 @@ namespace
 {
     // Runs the convolver over `in` in uneven chunks and compares with a direct convolution delayed
     // by the convolver's latency.
-    double convolverError (int irLen, int head, int tail, int inLen, float scale)
+    double convolverError (int irLen, int head, int mid, int tail, int inLen, float scale, bool worker = false)
     {
         auto ir = noise (irLen, 11);
         for (int i = 0; i < irLen; ++i)
@@ -103,7 +103,13 @@ namespace
         auto in = noise (inLen, 12);
 
         PartitionedConvolver c;
-        c.prepare (ir.data(), irLen, scale, head, tail);
+        c.prepare (ir.data(), irLen, scale, head, mid, tail);
+        ConvolverWorker w;               // after c: it stops before c goes
+        if (worker)
+        {
+            c.setWorker (&w);
+            w.start ({ &c });
+        }
 
         std::vector<float> out ((size_t) inLen);
         const int chunks[] = { 37, 1, 100, 513, 64, 7, 2048, 300 };
@@ -136,13 +142,61 @@ namespace
 
 KTEST (ResonaConvolver, MatchesDirectConvolutionWithTwoStages)
 {
-    EXPECT (convolverError (5000, 64, 512, 9000, 1.0f) < 1e-4);
+    EXPECT (convolverError (5000, 64, 512, 0, 9000, 1.0f) < 1e-4);
 }
 
 KTEST (ResonaConvolver, MatchesDirectConvolutionWithOneStage)
 {
-    EXPECT (convolverError (300, 64, 512, 3000, 0.5f) < 1e-4);    // impulse shorter than the tail block
-    EXPECT (convolverError (512, 64, 512, 3000, 1.0f) < 1e-4);    // exactly one tail block long
+    EXPECT (convolverError (300, 64, 512, 0, 3000, 0.5f) < 1e-4);    // impulse shorter than the tail block
+    EXPECT (convolverError (512, 64, 512, 0, 3000, 1.0f) < 1e-4);    // exactly one tail block long
+}
+
+KTEST (ResonaConvolver, MatchesDirectConvolutionWithThreeStages)
+{
+    // head [0, 256), mid [256, 1024), tail [1024, 12000)
+    EXPECT (convolverError (12000, 32, 128, 512, 20000, 1.0f) < 1e-4);
+    // a mid stage that the impulse ends in, and a tail that is never made
+    EXPECT (convolverError (700, 32, 128, 512, 4000, 1.0f) < 1e-4);
+}
+
+KTEST (ResonaConvolver, WorkerThreadGivesTheSameOutput)
+{
+    EXPECT (convolverError (12000, 32, 128, 512, 20000, 1.0f, true) < 1e-4);
+
+    // to the bit: the jobs are summed in at the same moments whoever does them
+    auto ir = noise (9000, 21);
+    auto in = noise (30000, 22);
+    PartitionedConvolver a, b;
+    a.prepare (ir.data(), 9000, 0.5f, 32, 128, 512);
+    b.prepare (ir.data(), 9000, 0.5f, 32, 128, 512);
+    ConvolverWorker w;
+    b.setWorker (&w);
+    w.start ({ &b });
+    std::vector<float> ya (in.size()), yb (in.size());
+    for (size_t pos = 0; pos < in.size(); pos += 480)
+    {
+        const int k = (int) std::min<size_t> (480, in.size() - pos);
+        a.process (in.data() + pos, ya.data() + pos, k);
+        b.process (in.data() + pos, yb.data() + pos, k);
+    }
+    w.stop();
+    EXPECT (ya == yb);
+    EXPECT (w.takeBusySeconds() >= 0.0);
+}
+
+KTEST (ResonaConvolver, StereoWorkerStartsAndStops)
+{
+    auto ir = makeResonaIR (0.5, 48000.0, 3);
+    StereoConvolver c;
+    c.prepare (ir, true);
+    EXPECT (c.background());
+    std::vector<float> l (4800, 0.0f), r (4800, 0.0f);
+    l[0] = r[0] = 1.0f;
+    for (int i = 0; i < 4800; i += 32)
+        c.process (l.data() + i, r.data() + i, l.data() + i, r.data() + i, 32);
+    c.reset();
+    c.prepare (ir, false);                     // again, now without the thread
+    EXPECT (! c.background());
 }
 
 KTEST (ResonaConvolver, ResetForgetsTheTail)

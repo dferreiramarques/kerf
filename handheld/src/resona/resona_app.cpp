@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <future>
 
 #include "draw_util.h"
 #include "resona/resona_help.h"
@@ -34,10 +35,11 @@ namespace kerf::resona::app
             { Node::eco, Node::saida }, { Node::deriva, Node::A }, { Node::deriva, Node::B },
         };
 
-        constexpr const char* kMenu[] = { "continuar", "definições", "ajuda", "repor constelação", "sair" };
-        constexpr int kMenuItems = 5;
+        constexpr const char* kMenu[] = { "continue", "settings", "help", "check for updates", "reset the map", "quit" };
+        constexpr int kMenuItems = 6;
+        constexpr int kMenuUpdate = 3;
 
-        // the map on the NÓS page
+        // the map on the MAP page
         constexpr int kMapX = 8, kMapY = 30, kMapW = 624, kMapH = 334;
         constexpr int kPanelY = 368;
 
@@ -87,10 +89,10 @@ namespace kerf::resona::app
         {
             switch (v)
             {
-                case Voicing::fifth: return "quintas";
-                case Voicing::triad: return "tríade";
-                case Voicing::octave: return "oitavas largas";
-                case Voicing::unison: return "uníssono";
+                case Voicing::fifth: return "fifths";
+                case Voicing::triad: return "triad";
+                case Voicing::octave: return "wide octaves";
+                case Voicing::unison: return "unison";
             }
             return "?";
         }
@@ -101,8 +103,8 @@ namespace kerf::resona::app
             {
                 case EngineType::pad: return "pad";
                 case EngineType::vocoder: return "vocoder";
-                case EngineType::water: return "gotas";
-                case EngineType::noise: return "ruído";
+                case EngineType::water: return "drops";
+                case EngineType::noise: return "noise";
             }
             return "?";
         }
@@ -111,22 +113,43 @@ namespace kerf::resona::app
         {
             switch (p)
             {
-                case ArpPattern::up: return "sobe";
-                case ArpPattern::down: return "desce";
-                case ArpPattern::updown: return "sobe e desce";
-                case ArpPattern::random: return "aleatório";
+                case ArpPattern::up: return "up";
+                case ArpPattern::down: return "down";
+                case ArpPattern::updown: return "up and down";
+                case ArpPattern::random: return "random";
             }
             return "?";
         }
 
         const char* rowLabel (int row)
         {
-            static const char* const labels[kSetupRows] = { "escala", "tónica", "vozes", "motor A", "motor B", "arpejo", "graus",
-                                                             "oitavas", "padrão", "volume arpejo", "entrada", "canais", "repor constelação" };
+            static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "engine A", "engine B", "arpeggio", "degrees",
+                                                             "octaves", "pattern", "arp volume", "input", "channels", "reset the map" };
             return labels[std::clamp (row, 0, kSetupRows - 1)];
         }
 
         constexpr const char* kRoman[7] = { "I", "II", "III", "IV", "V", "VI", "VII" };
+
+        // The nodes' names on screen (their ids, nodeInfo().id, stay those of the web app: files and
+        // scripts use them).
+        const char* nodeLabel (Node n)
+        {
+            switch (n)
+            {
+                case Node::entrada: return "input";
+                case Node::sala: return "room";
+                case Node::vida: return "life";
+                case Node::A: return "A";
+                case Node::B: return "B";
+                case Node::voz: return "voice";
+                case Node::grao: return "grain";
+                case Node::espaco: return "space";
+                case Node::eco: return "echo";
+                case Node::saida: return "out";
+                case Node::deriva: return "drift";
+            }
+            return "?";
+        }
 
         template <typename E>
         E cycle (E v, int delta, int count) noexcept
@@ -177,7 +200,7 @@ namespace kerf::resona::app
 
     bool ResonaApp::animating() const noexcept
     {
-        return drifting_ || toastLeft_ > 0.0f || quitHeld_ > 0.0f;
+        return drifting_ || toastLeft_ > 0.0f || quitHeld_ > 0.0f || updateJob_.valid();
     }
 
     void ResonaApp::say (std::string text, float seconds)
@@ -277,6 +300,7 @@ namespace kerf::resona::app
 
         listener_.update (dt);
         publish (false);
+        pollUpdate();
 
         if (toastLeft_ > 0.0f)
         {
@@ -333,26 +357,26 @@ namespace kerf::resona::app
             {
                 EngineType& t = selected_ == Node::A ? p.engA : p.engB;
                 t = cycle (t, 1, kEngineTypes);
-                say (std::string (selected_ == Node::A ? "motor A: " : "motor B: ") + engineLabel (t));
+                say (std::string (selected_ == Node::A ? "engine A: " : "engine B: ") + engineLabel (t));
                 soundChanged();
             }
             else if (selected_ == Node::entrada)
             {
                 p.inOn = ! p.inOn;
-                say (p.inOn ? "entrada ligada" : "entrada desligada");
+                say (p.inOn ? "input on" : "input off");
                 soundChanged();
             }
         }
         if (pad.pressed[(int) Btn::X])
         {
             sound_.map.resetPosition (selected_);
-            say (std::string (nodeInfo (selected_).id) + " no seu lugar");
+            say (std::string (nodeLabel (selected_)) + " back in its place");
             soundChanged();
         }
         if (pad.pressed[(int) Btn::Y])
         {
             sound_.p.arpOn = ! sound_.p.arpOn;
-            say (sound_.p.arpOn ? "arpejo ligado" : "arpejo desligado");
+            say (sound_.p.arpOn ? "arpeggio on" : "arpeggio off");
             soundChanged();
         }
     }
@@ -417,7 +441,7 @@ namespace kerf::resona::app
                 deg[(size_t) degreeCursor_] = ! deg[(size_t) degreeCursor_];
                 if (std::none_of (deg.begin(), deg.end(), [] (bool x) { return x; }))
                 {
-                    say ("o arpejo precisa de um grau");
+                    say ("the arpeggio needs a degree");
                     return;
                 }
                 p.arpDeg = deg;
@@ -426,7 +450,7 @@ namespace kerf::resona::app
             case SetupRow::input: listener_.reopen(); return;
             case SetupRow::resetMap:
                 sound_.map.resetLayout();
-                say ("constelação reposta");
+                say ("the map is reset");
                 break;
             default:
                 changeSetup (row, 1);
@@ -446,6 +470,11 @@ namespace kerf::resona::app
             menuOpen_ = false;
             return;
         }
+        if (pad.pressed[(int) Btn::A] && menuRow_ == kMenuUpdate)
+        {
+            startUpdate();       // the menu stays: its item tells how it goes
+            return;
+        }
         if (pad.pressed[(int) Btn::A])
         {
             menuOpen_ = false;
@@ -453,11 +482,95 @@ namespace kerf::resona::app
             {
                 case 1: page_ = Page::setup; break;
                 case 2: helpOpen_ = true; helpPage_ = usingKeyboard_ ? 1 : 0; break;
-                case 3: sound_.map.resetLayout(); say ("constelação reposta"); soundChanged(); break;
-                case 4: quit_ = true; break;
+                case 4: sound_.map.resetLayout(); say ("the map is reset"); soundChanged(); break;
+                case 5: quit_ = true; break;
                 default: break;
             }
         }
+    }
+
+    // ---------------------------------------------------------------------------- updates
+
+    std::string ResonaApp::updateLabel() const
+    {
+        switch (updateState_)
+        {
+            case UpdateState::idle:       return kMenu[kMenuUpdate];
+            case UpdateState::checking:   return "checking...";
+            case UpdateState::available:  return "get Resona " + updateVersion_;
+            case UpdateState::installing: return "installing...";
+            case UpdateState::upToDate:   return "up to date";
+            case UpdateState::offline:    return "offline";
+            case UpdateState::failed:     return "update failed";
+            case UpdateState::installed:  return "restart for " + updateVersion_;
+        }
+        return kMenu[kMenuUpdate];
+    }
+
+    void ResonaApp::startUpdate()
+    {
+        if (! updater_)
+        {
+            say ("Updates are for the handheld package", 3.0f);
+            return;
+        }
+        if (updateJob_.valid())
+            return;      // one at a time
+        if (updateState_ == UpdateState::installed)
+        {
+            say ("Quit and start Resona again to use " + updateVersion_, 3.5f);
+            return;
+        }
+
+        const bool install = updateState_ == UpdateState::available;
+        if (install)
+            saveNow();   // the sound and the settings are kept before files are replaced
+        updateState_ = install ? UpdateState::installing : UpdateState::checking;
+        updateJob_ = std::async (std::launch::async, [fn = updater_, install] { return fn (install); });
+    }
+
+    void ResonaApp::pollUpdate()
+    {
+        if (! updateJob_.valid() || updateJob_.wait_for (std::chrono::seconds (0)) != std::future_status::ready)
+            return;
+
+        kerf::ui::UpdateResult r = updateJob_.get();
+        if (logger_)
+            for (const auto& line : r.lines)
+                logger_ (line);
+        updateVersion_ = r.version;
+
+        using Kind = kerf::ui::UpdateResult::Kind;
+        switch (r.kind)
+        {
+            case Kind::upToDate:
+                updateState_ = UpdateState::upToDate;
+                say ("Resona " + r.version + " is up to date", 3.0f);
+                break;
+            case Kind::available:
+                updateState_ = UpdateState::available;
+                say ("Resona " + r.version + " is out: press A again to get it", 4.0f);
+                break;
+            case Kind::installed:
+                updateState_ = UpdateState::installed;
+                say ("Resona " + r.version + " is in place: quit and start it again", 5.0f);
+                break;
+            case Kind::offline:
+                updateState_ = UpdateState::offline;
+                say ("No connection to GitHub", 3.0f);
+                break;
+            case Kind::failed:
+                updateState_ = UpdateState::failed;
+                say ("Update failed (see resona-log.txt)", 3.5f);
+                break;
+        }
+    }
+
+    void ResonaApp::waitForUpdate()
+    {
+        if (updateJob_.valid())
+            updateJob_.wait();
+        pollUpdate();
     }
 
     void ResonaApp::updateHelp (const Pad& pad)
@@ -492,7 +605,7 @@ namespace kerf::resona::app
         {
             const int w = (int) std::lround (std::min (1.0f, quitHeld_) * 200.0f);
             kerf::ui::drawPanel (c, 210, 220, 220, 40, theme::panelHi, theme::danger);
-            c.drawText (222, 228, "a sair...", theme::text, 1);
+            c.drawText (222, 228, "quitting...", theme::text, 1);
             c.fillRect (220, 244, w, 8, theme::danger);
         }
     }
@@ -509,12 +622,12 @@ namespace kerf::resona::app
         chordLabel (sound_.p.scale, st.chordDegree.load (std::memory_order_relaxed), label, sizeof label);
         int x = c.drawText (66, 5, noteName (rootPc), theme::text, 2) + 10;
         const bool follows = st.followsRoom.load (std::memory_order_relaxed);
-        std::string sub = std::string ("grau ") + label + " \xC2\xB7 " + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
-                          + " \xC2\xB7 " + (follows ? "segue a sala" : "vida própria");
+        std::string sub = std::string ("degree ") + label + " \xC2\xB7 " + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
+                          + " \xC2\xB7 " + (follows ? "follows the room" : "a life of its own");
         c.drawText (x, 9, sub, theme::textDim, 1);
 
-        kerf::ui::drawPill (c, 482, 5, 34, 16, "NÓS", page_ == Page::nodes);
-        kerf::ui::drawPill (c, 520, 5, 90, 16, "DEFINIÇÕES", page_ == Page::setup);
+        kerf::ui::drawPill (c, 482, 5, 34, 16, "MAP", page_ == Page::nodes);
+        kerf::ui::drawPill (c, 520, 5, 90, 16, "SETTINGS", page_ == Page::setup);
         c.drawText (616, 9, usingKeyboard_ ? "3" : "", theme::textFaint, 1);
     }
 
@@ -526,8 +639,8 @@ namespace kerf::resona::app
         // the character's corners (the drift takes the sound towards one of them)
         c.drawText (kMapX + 4, kMapY + 4, "pcm", theme::textFaint, 1);
         c.drawText (kMapX + kMapW - 4 - Canvas::textWidth ("fm", 1), kMapY + 4, "fm", theme::textFaint, 1);
-        c.drawText (kMapX + 4, kMapY + kMapH - 12, "grão", theme::textFaint, 1);
-        c.drawText (kMapX + kMapW - 4 - Canvas::textWidth ("ruído", 1), kMapY + kMapH - 12, "ruído", theme::textFaint, 1);
+        c.drawText (kMapX + 4, kMapY + kMapH - 12, "grain", theme::textFaint, 1);
+        c.drawText (kMapX + kMapW - 4 - Canvas::textWidth ("noise", 1), kMapY + kMapH - 12, "noise", theme::textFaint, 1);
 
         const Constellation& m = sound_.map;
         for (const auto& e : kEdges)
@@ -553,7 +666,7 @@ namespace kerf::resona::app
                 strokeCircle (c, x, y, 12, theme::brandHi);
             }
             fillCircle (c, x, y, 6, fill);
-            std::string name = nodeInfo (n).id;
+            std::string name = nodeLabel (n);
             if (n == Node::A || n == Node::B)
                 name += std::string (" \xC2\xB7 ") + engineLabel (n == Node::A ? sound_.p.engA : sound_.p.engB);
             const int tw = Canvas::textWidth (name, 1);
@@ -584,60 +697,60 @@ namespace kerf::resona::app
 
         switch (n)
         {
-            case Node::sala: t = { "sala", "seguir " + pct (vx), "respirar " + pct (vy), "centro da escuta" }; break;
+            case Node::sala: t = { "room", "follow " + pct (vx), "breathe " + pct (vy), "the centre of listening" }; break;
             case Node::vida:
             {
-                static const char* const sp[4] = { "lento", "médio", "rápido", "veloz" };
-                t = { "vida", std::string ("velocidade ") + sp[std::min (3, (int) std::floor (vx * 4.0f))], "arpejo " + pct (vy),
-                      "pulso " + ms (beatUnit (p.speed)) };
+                static const char* const sp[4] = { "slow", "medium", "fast", "rapid" };
+                t = { "life", std::string ("speed ") + sp[std::min (3, (int) std::floor (vx * 4.0f))], "arpeggio " + pct (vy),
+                      "pulse " + ms (beatUnit (p.speed)) };
                 break;
             }
-            case Node::A: t = { std::string ("A \xC2\xB7 ") + engineLabel (p.engA), "brilho " + pct (vx), "nível " + pct (vy),
-                                std::to_string (d.stepsA) + " pulsos \xC2\xB7 " + ms (d.beatA) }; break;
-            case Node::B: t = { std::string ("B \xC2\xB7 ") + engineLabel (p.engB), "brilho " + pct (vx), "nível " + pct (vy),
-                                std::to_string (d.stepsB) + " pulsos \xC2\xB7 " + ms (d.beatB) }; break;
-            case Node::voz: t = { "voz", "vocoder " + pct (vx), "drone " + pct (vy), "articulação " + pct ((d.vocLP - 5.0f) / 40.0f) }; break;
+            case Node::A: t = { std::string ("A \xC2\xB7 ") + engineLabel (p.engA), "brightness " + pct (vx), "level " + pct (vy),
+                                std::to_string (d.stepsA) + " pulses \xC2\xB7 " + ms (d.beatA) }; break;
+            case Node::B: t = { std::string ("B \xC2\xB7 ") + engineLabel (p.engB), "brightness " + pct (vx), "level " + pct (vy),
+                                std::to_string (d.stepsB) + " pulses \xC2\xB7 " + ms (d.beatB) }; break;
+            case Node::voz: t = { "voice", "vocoder " + pct (vx), "drone " + pct (vy), "articulation " + pct ((d.vocLP - 5.0f) / 40.0f) }; break;
             case Node::grao:
             {
                 char mem[32];
-                std::snprintf (mem, sizeof mem, "memória %.1f s", d.grainBack);
-                t = { "grão", "tamanho " + ms (sizeSec (vx)), "textura " + pct (vy), mem };
+                std::snprintf (mem, sizeof mem, "memory %.1f s", d.grainBack);
+                t = { "grain", "size " + ms (sizeSec (vx)), "texture " + pct (vy), mem };
                 break;
             }
-            case Node::espaco: t = { "espaço", "chorus " + pct (vx), "reverb " + pct (vy), "pré-delay " + ms (d.predelay) }; break;
-            case Node::eco: t = { "eco", "tempo \xC3\x97" + std::to_string (delaySteps (vx)) + " pulso", "mix " + pct (vy), ms (d.delay) }; break;
-            case Node::saida: t = { "saída", "cru-síntese " + pct (vx), "volume " + pct (vy), "" }; break;
+            case Node::espaco: t = { "space", "chorus " + pct (vx), "reverb " + pct (vy), "pre-delay " + ms (d.predelay) }; break;
+            case Node::eco: t = { "echo", "time \xC3\x97" + std::to_string (delaySteps (vx)) + " pulse", "mix " + pct (vy), ms (d.delay) }; break;
+            case Node::saida: t = { "out", "raw-synth " + pct (vx), "volume " + pct (vy), "" }; break;
             case Node::deriva:
             {
                 const DerivaVec v = derivaVec (p);
-                static const char* const dir[8] = { "E", "NE", "N", "NO", "O", "SO", "S", "SE" };
-                std::string where = "parada";
+                static const char* const dir[8] = { "E", "NE", "N", "NW", "W", "SW", "S", "SE" };
+                std::string where = "still";
                 if (v.m > 0.0f)
                 {
                     const float a = std::atan2 (-v.dy, v.dx);
                     where = dir[((int) std::lround (a / (kPi / 4.0f)) + 8) % 8];
                 }
                 std::string chars;
-                const std::pair<const char*, float> cs[4] = { { "pcm", d.charPcm }, { "fm", d.charFm }, { "grão", d.charGrain }, { "ruído", d.charNoise } };
+                const std::pair<const char*, float> cs[4] = { { "pcm", d.charPcm }, { "fm", d.charFm }, { "grain", d.charGrain }, { "noise", d.charNoise } };
                 std::pair<const char*, float> sorted[4] = { cs[0], cs[1], cs[2], cs[3] };
                 std::sort (std::begin (sorted), std::end (sorted), [] (const auto& a, const auto& b) { return a.second > b.second; });
                 for (const auto& s : sorted)
                     if (s.second > 0.05f)
                         chars += (chars.empty() ? "" : " \xC2\xB7 ") + std::string (s.first) + " " + pct (s.second);
-                t = { "deriva", "direção " + where, "velocidade " + pct (v.m), chars.empty() ? "limpo" : chars };
+                t = { "drift", "direction " + where, "speed " + pct (v.m), chars.empty() ? "clean" : chars };
                 break;
             }
             case Node::entrada:
             {
                 const int pan = (int) std::lround ((vx * 2.0f - 1.0f) * 100.0f);
-                const std::string ps = pan == 0 ? "C" : (pan < 0 ? "E" + std::to_string (-pan) : "D" + std::to_string (pan));
+                const std::string ps = pan == 0 ? "C" : (pan < 0 ? "L" + std::to_string (-pan) : "R" + std::to_string (pan));
                 const float g = std::pow (vy * 2.0f, 2.0f);
                 char gs[24];
                 if (g < 0.001f)
                     std::snprintf (gs, sizeof gs, "-inf dB");
                 else
                     std::snprintf (gs, sizeof gs, "%s%.0f dB", g >= 1.0f ? "+" : "", 20.0 * std::log10 (g));
-                t = { "entrada", "pan " + ps, std::string ("ganho ") + gs, p.inOn ? "envio " + pct (d.send) : "desligada" };
+                t = { "input", "pan " + ps, std::string ("gain ") + gs, p.inOn ? "send " + pct (d.send) : "off" };
                 break;
             }
         }
@@ -666,9 +779,9 @@ namespace kerf::resona::app
         // the input and the output, on the right
         const auto& st = engine_.status();
         const int rx = 452;
-        std::string in = listener_.present() ? listener_.sourceName() : "a semente";
+        std::string in = listener_.present() ? listener_.sourceName() : "the seed";
         in = kerf::ui::elide (in, 16);
-        c.drawText (rx, y0 + 10, "ouve: " + in, sound_.p.inOn ? theme::textDim : theme::textFaint, 1);
+        c.drawText (rx, y0 + 10, "hears: " + in, sound_.p.inOn ? theme::textDim : theme::textFaint, 1);
         auto meter = [&] (int y, const char* name, float v, uint32_t col) {
             c.drawText (rx, y, name, theme::textFaint, 1);
             const int segs = std::clamp ((int) std::lround (std::sqrt (std::clamp (v, 0.0f, 1.0f)) * 12.0f), 0, 12);
@@ -677,11 +790,11 @@ namespace kerf::resona::app
         };
         meter (y0 + 26, "in", st.inLevel.load (std::memory_order_relaxed), theme::ok);
         meter (y0 + 40, "out", st.outPeak.load (std::memory_order_relaxed), theme::brandHi);
-        c.drawText (rx, y0 + 56, std::string ("arpejo ") + (p.arpOn ? "ligado" : "desligado"), p.arpOn ? theme::textDim : theme::textFaint, 1);
+        c.drawText (rx, y0 + 56, std::string ("arpeggio ") + (p.arpOn ? "on" : "off"), p.arpOn ? theme::textDim : theme::textFaint, 1);
 
         const char* hint = usingKeyboard_
-            ? "ZXCV: XY  NM,.: mover  Espaço: ação  1: repor  2: arpejo  F1"
-            : "L: XY  R: mover  A: ação  X: repor  Y: arpejo  START: menu";
+            ? "ZXCV: XY  NM,.: move  Space: action  1: reset  2: arpeggio  F1"
+            : "L: XY  R: move  A: action  X: reset  Y: arpeggio  START: menu";
         c.drawText (tx, kScreenH - 14, hint, theme::textFaint, 1);
     }
 
@@ -695,7 +808,7 @@ namespace kerf::resona::app
             case SetupRow::voicing: return voicingName (p.voicing);
             case SetupRow::engA: return engineLabel (p.engA);
             case SetupRow::engB: return engineLabel (p.engB);
-            case SetupRow::arpOn: return p.arpOn ? "ligado" : "desligado";
+            case SetupRow::arpOn: return p.arpOn ? "on" : "off";
             case SetupRow::arpDeg: return {};
             case SetupRow::arpOct: return std::to_string (p.arpOct);
             case SetupRow::arpPat: return patternName (p.arpPat);
@@ -703,9 +816,9 @@ namespace kerf::resona::app
             case SetupRow::input:
             {
                 if (! listener_.available())
-                    return "nenhuma";
+                    return "none";
                 const std::string name = listener_.sourceName();
-                return name.empty() ? std::string ("nenhuma") : name;
+                return name.empty() ? std::string ("none") : name;
             }
             case SetupRow::channels:
             {
@@ -757,11 +870,11 @@ namespace kerf::resona::app
 
         const int yb = y0 + kSetupRows * rowH + 4;
         c.hline (0, yb, kScreenW, theme::border);
-        c.drawText (14, yb + 8, listener_.available() ? listener_.statusText() : "Sem entradas de áudio: Resona ouve a sua semente.",
+        c.drawText (14, yb + 8, listener_.available() ? listener_.statusText() : "No audio inputs: Resona listens to its seed.",
                     theme::textDim, 1);
         c.drawText (14, yb + 24,
-                    usingKeyboard_ ? "Setas: linha / mudar   Espaço: ligar   Q/R: entrada   Esc: voltar   Tab: menu"
-                                   : "D-PAD: linha / mudar   A: ligar   L1/R1: entrada   B: voltar   START: menu",
+                    usingKeyboard_ ? "Arrows: row / change   Space: toggle   Q/R: input   Esc: back   Tab: menu"
+                                   : "D-PAD: row / change   A: toggle   L1/R1: input   B: back   START: menu",
                     theme::textFaint, 1);
         char ver[48];
         std::snprintf (ver, sizeof ver, "Resona %s", kResonaVersion);
@@ -791,7 +904,7 @@ namespace kerf::resona::app
             const int ry = y + 34 + i * 30;
             if (i == menuRow_)
                 c.fillRect (x + 6, ry - 4, w - 12, 26, theme::panelHi);
-            c.drawText (x + 18, ry, kMenu[i], i == menuRow_ ? theme::text : theme::textDim, 2);
+            c.drawText (x + 18, ry, i == kMenuUpdate ? updateLabel() : std::string (kMenu[i]), i == menuRow_ ? theme::text : theme::textDim, 2);
         }
     }
 

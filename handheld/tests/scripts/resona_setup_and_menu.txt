@@ -1,4 +1,4 @@
-# Resona, the DEFINIÇÕES page and the Start menu: change the scale, the root, a degree of the
+# Resona, the SETTINGS page and the Start menu: change the scale, the root, a degree of the
 # arpeggio; open the help from the menu and from F1; quit with SELECT + START.
 
 press select

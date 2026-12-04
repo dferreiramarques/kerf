@@ -13,7 +13,7 @@ namespace kerf::resona
 
     // --------------------------------------------------------------------------------- space
 
-    void Space::prepare (double rate, uint32_t seed)
+    void Space::prepare (double rate, uint32_t seed, bool reverbThread)
     {
         rate_ = rate;
         invRate_ = (float) (1.0 / rate);
@@ -39,7 +39,7 @@ namespace kerf::resona
         preL_.prepare ((int) (0.5 * rate) + 8);
         preR_.prepare ((int) (0.5 * rate) + 8);
         predelay_.reset (0.07f);
-        conv_.prepare (makeResonaIR (kReverbSeconds, rate, seed));
+        conv_.prepare (makeResonaIR (kReverbSeconds, rate, seed), reverbThread);
         reverbWet_.reset (1.0f);
         reverbDry_.reset (1.0f);
     }

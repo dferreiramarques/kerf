@@ -57,7 +57,7 @@ namespace kerf::resona
         }
     }
 
-    void ResonaEngine::prepare (double sampleRate, uint32_t seed, const EngineState& initial)
+    void ResonaEngine::prepare (double sampleRate, uint32_t seed, const EngineState& initial, bool reverbThread)
     {
         rate_ = sampleRate;
         invRate_ = (float) (1.0 / sampleRate);
@@ -75,7 +75,7 @@ namespace kerf::resona
         grains_.prepare (rate_);
         seed_.prepare (rate_, seed * 13u + 2u);
         seed_.setScale (st_.p.scale, st_.p.root);
-        space_.prepare (rate_, seed * 31u + 3u);
+        space_.prepare (rate_, seed * 31u + 3u, reverbThread);
         comp_.prepare (rate_, -18.0f, 12.0f, 3.0f, 0.03f, 0.5f);
         limiter_.prepare (rate_, -3.0f, 0.0f, 20.0f, 0.002f, 0.15f);
         modHp_.c = BiquadCoefs::highpass (120.0, 1.0, rate_);

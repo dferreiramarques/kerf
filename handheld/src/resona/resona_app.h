@@ -1,15 +1,16 @@
 #pragma once
 
 // Resona for handhelds: the interface. Two pages, as the web app has a stage and a drawer:
-//  - NÓS: the constellation. One node is selected (D-pad / L1 R1); the left stick moves its XY
+//  - MAP: the constellation. One node is selected (D-pad / L1 R1); the left stick moves its XY
 //    pad (its two parameters), the right stick moves the node on the map (distances are times).
-//  - DEFINIÇÕES: the harmony, the engines, the arpeggio and the input.
-// plus the Start menu and the controls help. Like Kerf's App it never touches SDL: it reads a Pad,
+//  - SETTINGS: the harmony, the engines, the arpeggio and the input.
+// plus the Start menu (with the update check) and the controls help. Like Kerf's App it never touches SDL: it reads a Pad,
 // draws into a Canvas and talks to the engine through its lock-free state mailbox, so the same
 // code runs in the program, in resona_headless and in the tests.
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <string>
 
 #include "audio_input.h"
@@ -19,6 +20,7 @@
 #include "resona/resona_engine.h"
 #include "resona/resona_settings.h"
 #include "resona/sample_fifo.h"
+#include "updater.h"
 
 namespace kerf::resona::app
 {
@@ -27,7 +29,7 @@ namespace kerf::resona::app
 
     enum class Page { nodes, setup };
 
-    // The rows of the DEFINIÇÕES page.
+    // The rows of the SETTINGS page.
     enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, resetMap, count };
     constexpr int kSetupRows = (int) SetupRow::count;
 
@@ -43,6 +45,15 @@ namespace kerf::resona::app
         // Gives the app the inputs it may listen to, and opens the one used last.
         void setInputHub (kerf::ui::InputHub* hub);
         void setLogger (std::function<void (const std::string&)> logger) { logger_ = std::move (logger); }
+
+        // Start menu > check for updates: runs the package's update.sh (Kerf's updater, see
+        // updater.h) off the UI thread; A again on "get <version>" installs it. Without an updater
+        // (anything but the handheld package) the item says so.
+        void setUpdater (kerf::ui::Updater updater) { updater_ = std::move (updater); }
+        // Waits for a check or an install under way, and takes its result (before quitting; tests).
+        void waitForUpdate();
+        // What the menu's update item reads now.
+        std::string updateLabel() const;
 
         void update (const kerf::ui::Pad& pad, float dt);
         void draw (kerf::ui::Canvas& c);
@@ -85,6 +96,8 @@ namespace kerf::resona::app
         void publish (bool force);
         void soundChanged();
         void say (std::string text, float seconds = 2.0f);
+        void startUpdate();
+        void pollUpdate();
 
         void drawHeader (kerf::ui::Canvas& c);
         void drawMap (kerf::ui::Canvas& c);
@@ -121,5 +134,11 @@ namespace kerf::resona::app
         float toastLeft_ = 0.0f;
         float saveIn_ = -1.0f;              // seconds until the sound is saved (< 0: nothing to save)
         bool drifting_ = false;
+
+        enum class UpdateState { idle, checking, available, installing, upToDate, offline, failed, installed };
+        kerf::ui::Updater updater_;
+        std::future<kerf::ui::UpdateResult> updateJob_;
+        UpdateState updateState_ = UpdateState::idle;
+        std::string updateVersion_;
     };
 }

@@ -46,6 +46,7 @@
 #include "resona/version.h"
 #include "sdl_audio_input.h"
 #include "sdl_input.h"
+#include "updater.h"
 #include "usb_audio_input.h"
 
 namespace fs = std::filesystem;
@@ -59,6 +60,7 @@ using kerf::ui::PadTracker;
 namespace
 {
     std::FILE* gLog = nullptr;
+    std::string gProgramName = "resona.aarch64";   // the program's file name, for the updater
 
     void logLine (const char* fmt, ...)
     {
@@ -484,7 +486,8 @@ namespace
         EngineState initial;
         initial.p = sound.p;
         initial.d = sound.map.derive (sound.p);
-        engine->prepare ((double) audio.rate, (uint32_t) SDL_GetPerformanceCounter() | 1u, initial);
+        // the reverb's long stages go to a thread of their own, on another core (see convolver.h)
+        engine->prepare ((double) audio.rate, (uint32_t) SDL_GetPerformanceCounter() | 1u, initial, true);
         link.input.assign ((size_t) std::max (audio.frames, 256), 0.0f);
         // the cushion between the UI thread (30 frames a second while listening) and the callback
         link.prefill = std::max (2 * audio.frames, audio.rate / 20);
@@ -526,6 +529,13 @@ namespace
 
         ResonaApp app (*engine, fifo, settings, sound, scriptText.empty() ? stateFile : fs::path(), scriptText.empty() ? configFile : fs::path());
         app.setLogger ([] (const std::string& line) { logText (line); });
+        // Start menu > check for updates runs the package's update.sh (only where there is one: the
+        // handheld package). Resona.sh says where it is, so the updater can replace it too.
+        if (scriptText.empty())
+        {
+            const char* launcher = std::getenv ("RESONA_LAUNCHER");
+            app.setUpdater (kerf::ui::scriptUpdater (baseDir, gProgramName, launcher != nullptr ? launcher : ""));
+        }
         app.setInputHub (inputs.empty() ? nullptr : &inputs);
 
         float lastPeak = 0.0f;
@@ -735,13 +745,14 @@ namespace
                 const uint64_t busy = link.busyTicks.exchange (0), made = link.frames.exchange (0);
                 const int worst = link.worstPermille.exchange (0);
                 const double cpu = made > 0 && link.ticksPerFrame > 0.0 ? 100.0 * (double) busy / (link.ticksPerFrame * (double) made) : 0.0;
+                const double reverbCpu = t > lastStatsAt ? 100.0 * engine->takeReverbThreadSeconds() / (t - lastStatsAt) : 0.0;
                 if (stageTicks > 0)
                     logLine ("t=%.0f s: stage %.1f %% of a core (%s)", t, 100.0 * (double) stageTicks / (double) freq / (t - lastStatsAt),
                              describe (knownScreens).c_str());
                 stageTicks = 0;
                 lastStatsAt = t;
-                logLine ("t=%.0f s: audio %.1f %% of a core (worst block %.0f %%), %u chords, %u notes, %d voices, %d grains, peak %.2f, input %s, fifo dropped %llu starved %llu",
-                         t, cpu, worst / 10.0, (unsigned) st.chords.load(), (unsigned) (st.notes[0].load() + st.notes[1].load()), st.voices.load(), st.grains.load(),
+                logLine ("t=%.0f s: audio %.1f %% of a core (worst block %.0f %%), reverb thread %.1f %%, %u chords, %u notes, %d voices, %d grains, peak %.2f, input %s, fifo dropped %llu starved %llu",
+                         t, cpu, worst / 10.0, reverbCpu, (unsigned) st.chords.load(), (unsigned) (st.notes[0].load() + st.notes[1].load()), st.voices.load(), st.grains.load(),
                          st.outPeak.load(), app.listening() ? "yes" : "seed", (unsigned long long) fifo.dropped(), (unsigned long long) fifo.starved());
             }
 
@@ -811,6 +822,8 @@ int main (int argc, char** argv)
     }
     if (opt.help) { printUsage(); return 0; }
     if (opt.version) { std::printf ("Resona %s\n", kResonaVersion); return 0; }
+    if (argc > 0 && argv[0] != nullptr && argv[0][0] != 0)
+        gProgramName = fs::path (argv[0]).filename().string();
 
     fs::path baseDir = fs::current_path();
     if (char* base = SDL_GetBasePath())

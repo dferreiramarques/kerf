@@ -24,7 +24,8 @@ namespace kerf::resona
     class Space
     {
     public:
-        void prepare (double rate, uint32_t seed);
+        // reverbThread: a worker thread does the reverb's long stages (see convolver.h)
+        void prepare (double rate, uint32_t seed, bool reverbThread = false);
 
         // applyAll()'s chorus / delay / reverb (tau 0.03, or `instant`) and applyDerived()'s delay
         // time (tau 0.15) and pre-delay (tau 0.1).
@@ -35,6 +36,7 @@ namespace kerf::resona
         void process (const float* inL, const float* inR, float* outL, float* outR, int n) noexcept;
 
         int convolverLatency() const noexcept { return conv_.latency(); }
+        double takeReverbThreadSeconds() noexcept { return conv_.takeWorkerBusySeconds(); }
 
     private:
         double rate_ = 48000.0;

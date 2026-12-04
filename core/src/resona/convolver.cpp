@@ -1,6 +1,7 @@
 #include "convolver.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -50,9 +51,10 @@ namespace kerf::resona
 
     // ------------------------------------------------------------------------------------ stage
 
-    void PartitionedConvolver::Stage::prepare (const float* ir, int length, float scale, int blockSize)
+    void PartitionedConvolver::Stage::prepare (const float* ir, int length, float scale, int blockSize, int startsAt)
     {
         block = blockSize;
+        offset = startsAt;
         bins = block + 1;
         parts = std::max (1, (length + block - 1) / block);
         fft = std::make_unique<RealFft> (2 * block);
@@ -63,9 +65,11 @@ namespace kerf::resona
         xRe.assign ((size_t) parts * bins, 0.0f);
         xIm.assign ((size_t) parts * bins, 0.0f);
         in.assign ((size_t) 2 * block, 0.0f);
+        filling.assign ((size_t) block, 0.0f);
         accRe.assign ((size_t) bins, 0.0f);
         accIm.assign ((size_t) bins, 0.0f);
         time.assign ((size_t) 2 * block, 0.0f);
+        y.assign ((size_t) block, 0.0f);
 
         // The inverse FFT is unscaled (x 2B): fold 1 / 2B into the impulse's spectra.
         const float s = scale / (float) (2 * block);
@@ -95,11 +99,14 @@ namespace kerf::resona
         std::fill (xRe.begin(), xRe.end(), 0.0f);
         std::fill (xIm.begin(), xIm.end(), 0.0f);
         std::fill (in.begin(), in.end(), 0.0f);
+        std::fill (filling.begin(), filling.end(), 0.0f);
         xPos = 0;
         fill = 0;
+        outAt = 0;
+        state.store (idle, std::memory_order_relaxed);
     }
 
-    void PartitionedConvolver::Stage::run (float* y) noexcept
+    void PartitionedConvolver::Stage::run() noexcept
     {
         float* xr = xRe.data() + (size_t) xPos * bins;
         float* xi = xIm.data() + (size_t) xPos * bins;
@@ -133,63 +140,146 @@ namespace kerf::resona
         }
 
         fft->inverse (ar, ai, time.data());
-        std::memcpy (y, time.data() + block, sizeof (float) * (size_t) block);
-
-        // the block just taken becomes the "previous" half
-        std::memcpy (in.data(), in.data() + block, sizeof (float) * (size_t) block);
-        fill = 0;
+        std::memcpy (y.data(), time.data() + block, sizeof (float) * (size_t) block);
         xPos = xPos + 1 == parts ? 0 : xPos + 1;
     }
 
     // ---------------------------------------------------------------------------- convolver
 
-    void PartitionedConvolver::prepare (const float* ir, int length, float scale, int headBlock, int tailBlock)
+    void PartitionedConvolver::prepare (const float* ir, int length, float scale, int headBlock, int midBlock, int tailBlock)
     {
-        tailBlock = std::max (tailBlock, headBlock);
-        const int headLen = std::min (length, tailBlock);
-        head_.prepare (ir, headLen, scale, headBlock);
-        hasTail_ = length > tailBlock;
-        if (hasTail_)
-            tail_.prepare (ir + tailBlock, length - tailBlock, scale, tailBlock);
+        // a worker must not be on this one while it is rebuilt
+        for (auto& s : stages_)
+            while (s.state.load (std::memory_order_acquire) == running)
+                std::this_thread::yield();
 
-        int r = 1;
-        while (r < 2 * (headBlock + tailBlock))
+        const int blocks[3] = { headBlock, midBlock, tailBlock };
+        int count = 1;
+        if (midBlock > headBlock)
+            count = tailBlock > midBlock ? 3 : 2;
+
+        numStages_ = 0;
+        int start = 0, maxOffset = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (i > 0 && start >= length)
+                break;
+            // a stage of block B starts 2B into the impulse, so the one before ends there
+            const int end = i + 1 < count ? std::min (length, 2 * blocks[i + 1]) : length;
+            stages_[i].prepare (ir + start, std::max (0, end - start), scale, blocks[i], start);
+            maxOffset = start;
+            ++numStages_;
+            start = end;
+        }
+
+        // unread output reaches back b0 samples; a job's output reaches `offset` ahead
+        uint64_t r = 1;
+        while (r < (uint64_t) (maxOffset + 2 * headBlock + blocks[numStages_ - 1]))
             r <<= 1;
         acc_.assign ((size_t) r, 0.0f);
         accMask_ = r - 1;
-        scratch_.assign ((size_t) tailBlock, 0.0f);
         t_ = 0;
     }
 
     void PartitionedConvolver::reset() noexcept
     {
-        head_.reset();
-        if (hasTail_)
-            tail_.reset();
+        for (int i = 1; i < numStages_; ++i)
+        {
+            auto& s = stages_[i];
+            int e = posted;
+            if (! s.state.compare_exchange_strong (e, idle, std::memory_order_acq_rel))
+                while (s.state.load (std::memory_order_acquire) == running)
+                    std::this_thread::yield();
+        }
+        for (int i = 0; i < numStages_; ++i)
+            stages_[i].reset();
         std::fill (acc_.begin(), acc_.end(), 0.0f);
         t_ = 0;
     }
 
+    void PartitionedConvolver::addAt (uint64_t at, const float* y, int n) noexcept
+    {
+        for (int i = 0; i < n; ++i)
+            acc_[(size_t) ((at + (uint64_t) i) & accMask_)] += y[i];
+    }
+
+    void PartitionedConvolver::collect (Stage& s) noexcept
+    {
+        int st = s.state.load (std::memory_order_acquire);
+        if (st == idle)
+            return;
+
+        if (st == posted)
+        {
+            // no worker took it: do it here
+            int e = posted;
+            if (s.state.compare_exchange_strong (e, running, std::memory_order_acq_rel))
+            {
+                s.run();
+                st = done;
+            }
+            else
+            {
+                st = e;
+            }
+        }
+
+        while (st == running)
+        {
+            std::this_thread::yield();
+            st = s.state.load (std::memory_order_acquire);
+        }
+
+        addAt (s.outAt, s.y.data(), s.block);
+        s.state.store (idle, std::memory_order_relaxed);
+    }
+
+    bool PartitionedConvolver::hasPostedJob() const noexcept
+    {
+        for (int i = 1; i < numStages_; ++i)
+            if (stages_[i].state.load (std::memory_order_relaxed) == posted)
+                return true;
+        return false;
+    }
+
+    bool PartitionedConvolver::runPostedJobs() noexcept
+    {
+        bool did = false;
+        for (int i = 1; i < numStages_; ++i)
+        {
+            auto& s = stages_[i];
+            int e = posted;
+            if (s.state.compare_exchange_strong (e, running, std::memory_order_acq_rel))
+            {
+                s.run();
+                s.state.store (done, std::memory_order_release);
+                did = true;
+            }
+        }
+        return did;
+    }
+
     void PartitionedConvolver::process (const float* in, float* out, int n) noexcept
     {
-        const int b1 = head_.block;
+        Stage& head = stages_[0];
+        const int b0 = head.block;
 
         while (n > 0)
         {
-            const int k = std::min (n, b1 - head_.fill);
+            const int k = std::min (n, b0 - head.fill);
 
             // take the input first (out may alias in)
-            std::memcpy (head_.in.data() + b1 + head_.fill, in, sizeof (float) * (size_t) k);
-            if (hasTail_)
-                std::memcpy (tail_.in.data() + tail_.block + tail_.fill, in, sizeof (float) * (size_t) k);
+            std::memcpy (head.in.data() + b0 + head.fill, in, sizeof (float) * (size_t) k);
+            for (int s = 1; s < numStages_; ++s)
+                std::memcpy (stages_[s].filling.data() + stages_[s].fill, in, sizeof (float) * (size_t) k);
 
-            // output for these k inputs: what was computed for b1 samples ago
+            // output for these k inputs: what was computed for b0 samples ago
             for (int i = 0; i < k; ++i)
             {
-                const int64_t idx = (int64_t) (t_ + (uint64_t) i) - b1;
+                const int64_t idx = (int64_t) (t_ + (uint64_t) i) - b0;
                 if (idx >= 0)
                 {
-                    float& a = acc_[(size_t) (idx & accMask_)];
+                    float& a = acc_[(size_t) ((uint64_t) idx & accMask_)];
                     out[i] = a;
                     a = 0.0f;
                 }
@@ -199,37 +289,127 @@ namespace kerf::resona
                 }
             }
 
-            head_.fill += k;
-            if (hasTail_)
-                tail_.fill += k;
+            head.fill += k;
+            for (int s = 1; s < numStages_; ++s)
+                stages_[s].fill += k;
             t_ += (uint64_t) k;
             in += k;
             out += k;
             n -= k;
 
-            if (head_.fill == b1)
+            if (head.fill == b0)
             {
-                // y for output times [t - b1, t)
-                head_.run (scratch_.data());
-                const uint64_t base = t_ - (uint64_t) b1;
-                for (int i = 0; i < b1; ++i)
-                    acc_[(size_t) ((base + (uint64_t) i) & (uint64_t) accMask_)] += scratch_[(size_t) i];
+                // y for output times [t - b0, t)
+                head.run();
+                addAt (t_ - (uint64_t) b0, head.y.data(), b0);
+                std::memcpy (head.in.data(), head.in.data() + b0, sizeof (float) * (size_t) b0);
+                head.fill = 0;
             }
 
-            if (hasTail_ && tail_.fill == tail_.block)
+            for (int i = 1; i < numStages_; ++i)
             {
-                // the tail starts tailBlock samples into the impulse: its block lands on [t, t + B2)
-                tail_.run (scratch_.data());
-                for (int i = 0; i < tail_.block; ++i)
-                    acc_[(size_t) ((t_ + (uint64_t) i) & (uint64_t) accMask_)] += scratch_[(size_t) i];
+                Stage& s = stages_[i];
+                if (s.fill < s.block)
+                    continue;
+
+                // the job posted a block ago is due now: its output starts at t
+                collect (s);
+
+                const int B = s.block;
+                std::memcpy (s.in.data(), s.in.data() + B, sizeof (float) * (size_t) B);
+                std::memcpy (s.in.data() + B, s.filling.data(), sizeof (float) * (size_t) B);
+                s.fill = 0;
+                // the stage starts `offset` into the impulse: this block lands on [t - B + offset, ...)
+                s.outAt = t_ + (uint64_t) s.offset - (uint64_t) B;
+
+                if (worker_ != nullptr)
+                {
+                    s.state.store (posted, std::memory_order_release);
+                    worker_->wake();
+                }
+                else
+                {
+                    s.run();
+                    s.state.store (done, std::memory_order_relaxed);
+                }
             }
         }
     }
 
-    void StereoConvolver::prepare (const ImpulseResponse& ir, int headBlock, int tailBlock)
+    // ------------------------------------------------------------------------------- worker
+
+    void ConvolverWorker::start (std::vector<PartitionedConvolver*> convolvers)
     {
+        stop();
+        list_ = std::move (convolvers);
+        quit_.store (false);
+        thread_ = std::thread ([this] { loop(); });
+    }
+
+    void ConvolverWorker::stop()
+    {
+        if (! thread_.joinable())
+            return;
+        {
+            std::lock_guard<std::mutex> lock (mutex_);
+            quit_.store (true);
+        }
+        cv_.notify_all();
+        thread_.join();
+        quit_.store (false);
+    }
+
+    double ConvolverWorker::takeBusySeconds() noexcept
+    {
+        return (double) busyNs_.exchange (0, std::memory_order_relaxed) * 1e-9;
+    }
+
+    void ConvolverWorker::loop()
+    {
+        ScopedFlushDenormals ftz;
+        auto anyPosted = [this] {
+            for (auto* c : list_)
+                if (c->hasPostedJob())
+                    return true;
+            return false;
+        };
+
+        while (! quit_.load())
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            bool did = false;
+            for (auto* c : list_)
+                did = c->runPostedJobs() || did;
+
+            if (did)
+            {
+                const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count();
+                busyNs_.fetch_add ((uint64_t) ns, std::memory_order_relaxed);
+                continue;
+            }
+
+            // the audio thread wakes us without the lock, so a wake can be missed: look again
+            // every few milliseconds (a job has a whole block, 42 ms or more, to be done in)
+            std::unique_lock<std::mutex> lock (mutex_);
+            cv_.wait_for (lock, std::chrono::milliseconds (5), [&] { return quit_.load() || anyPosted(); });
+        }
+    }
+
+    void StereoConvolver::prepare (const ImpulseResponse& ir, bool background, int headBlock, int midBlock, int tailBlock)
+    {
+        worker_.stop();
+        l_.setWorker (nullptr);
+        r_.setWorker (nullptr);
+
         const float scale = webAudioNormalizationScale (ir);
-        l_.prepare (ir.left.data(), (int) ir.left.size(), scale, headBlock, tailBlock);
-        r_.prepare (ir.right.data(), (int) ir.right.size(), scale, headBlock, tailBlock);
+        l_.prepare (ir.left.data(), (int) ir.left.size(), scale, headBlock, midBlock, tailBlock);
+        r_.prepare (ir.right.data(), (int) ir.right.size(), scale, headBlock, midBlock, tailBlock);
+
+        if (background && l_.stages() > 1)
+        {
+            l_.setWorker (&worker_);
+            r_.setWorker (&worker_);
+            worker_.start ({ &l_, &r_ });
+        }
     }
 }

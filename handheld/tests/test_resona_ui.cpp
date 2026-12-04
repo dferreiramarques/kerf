@@ -232,7 +232,7 @@ KTEST (ResonaListener, NoInputMeansTheSeed)
     l.begin ("", "", 48000.0);
     l.update (0.1);
     EXPECT (! l.present());
-    EXPECT_TEXT (l.statusText(), "Sem entrada: Resona ouve a sua semente");
+    EXPECT_TEXT (l.statusText(), "No input: Resona listens to its seed");
 }
 
 // --------------------------------------------------------------------------------------- app
@@ -302,13 +302,13 @@ KTEST (ResonaApp, ButtonsDoWhatTheHelpSays)
     // Select: the setup page; there the D-pad changes the rows
     r.press (Btn::Select);
     EXPECT (r.app->page() == Page::setup);
-    r.press (Btn::Right);                      // escala: menor -> menor harm.
+    r.press (Btn::Right);                      // scale: minor -> harm. minor
     EXPECT (r.app->params().scale == Scale::harmonicMinor);
     r.press (Btn::Down);
-    r.press (Btn::Left);                       // tónica: D -> C#
+    r.press (Btn::Left);                       // root: D -> C#
     EXPECT_EQ (r.app->params().root, 1);
     for (int i = 0; i < 5; ++i)
-        r.press (Btn::Down);                   // graus
+        r.press (Btn::Down);                   // degrees
     EXPECT_EQ (r.app->setupRow(), (int) SetupRow::arpDeg);
     r.press (Btn::Right);
     r.press (Btn::A);                          // II on
@@ -324,17 +324,17 @@ KTEST (ResonaApp, MenuHelpAndQuit)
     EXPECT (r.app->menuOpen());
     r.press (Btn::Down);
     r.press (Btn::Down);
-    r.press (Btn::A);                          // ajuda
+    r.press (Btn::A);                          // help
     EXPECT (! r.app->menuOpen());
     EXPECT (r.app->helpOpen());
     r.press (Btn::B);
     EXPECT (! r.app->helpOpen());
 
     r.press (Btn::Start);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         r.press (Btn::Down);
     EXPECT (! r.app->wantsQuit());
-    r.press (Btn::A);                          // sair
+    r.press (Btn::A);                          // quit
     EXPECT (r.app->wantsQuit());
 
     Rig q;
@@ -345,6 +345,45 @@ KTEST (ResonaApp, MenuHelpAndQuit)
     q.frames (40);
     EXPECT (q.app->wantsQuit());
     EXPECT (! q.app->menuOpen());
+}
+
+KTEST (ResonaApp, UpdateCheckFromTheMenu)
+{
+    // no updater (anything but the handheld package): the item says so and nothing runs
+    Rig r;
+    r.press (Btn::Start);
+    for (int i = 0; i < 3; ++i)
+        r.press (Btn::Down);
+    EXPECT_TEXT (r.app->updateLabel(), "check for updates");
+    r.press (Btn::A);
+    EXPECT (r.app->menuOpen());
+    EXPECT_TEXT (r.app->toast(), "Updates are for the handheld package");
+
+    // a pretend update.sh: a newer version is out, then it is put in place
+    Rig u;
+    std::vector<bool> asked;
+    u.app->setUpdater ([&asked] (bool install) {
+        asked.push_back (install);
+        kerf::ui::UpdateResult res;
+        res.kind = install ? kerf::ui::UpdateResult::Kind::installed : kerf::ui::UpdateResult::Kind::available;
+        res.version = "0.2.0";
+        res.lines = { "update: Resona 0.2.0 is out" };
+        return res;
+    });
+    u.press (Btn::Start);
+    for (int i = 0; i < 3; ++i)
+        u.press (Btn::Down);
+    u.press (Btn::A);                          // check
+    u.app->waitForUpdate();
+    EXPECT_TEXT (u.app->updateLabel(), "get Resona 0.2.0");
+    EXPECT_TEXT (u.app->toast(), "Resona 0.2.0 is out: press A again to get it");
+    u.press (Btn::A);                          // install
+    u.app->waitForUpdate();
+    EXPECT (asked.size() == 2 && ! asked[0] && asked[1]);
+    EXPECT_TEXT (u.app->updateLabel(), "restart for 0.2.0");
+    u.press (Btn::A);                          // nothing more to run
+    EXPECT_EQ ((int) asked.size(), 2);
+    EXPECT (u.app->menuOpen());
 }
 
 KTEST (ResonaApp, StateReachesTheEngine)
@@ -389,7 +428,7 @@ KTEST (ResonaApp, DrawsEveryPageAndOverlay)
     EXPECT (c.pixelAt (8, 8) == kerf::ui::theme::bg);     // the help covers the screen
     r.press (Btn::B);
 
-    // on the NÓS page the selected node has a ring
+    // on the MAP page the selected node has a ring
     r.press (Btn::Select);
     r.app->draw (c);
     const auto pos = r.app->map().position (r.app->selected());

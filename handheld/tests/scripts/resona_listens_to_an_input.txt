@@ -1,5 +1,5 @@
 # Resona with the pretend inputs (--fake-input): it opens the first (a USB microphone that sings a
-# tone), listens to it, and the DEFINIÇÕES page picks another input and other channels.
+# tone), listens to it, and the SETTINGS page picks another input and other channels.
 
 frames 10
 expect listening yes

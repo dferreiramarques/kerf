@@ -108,7 +108,7 @@ The keyboard is Kerf's own mapping (`sdl_input`), so both programs feel the same
 
 ## Device checklist (phase 6, for David)
 
-On the RG35XX H with muOS, from `dist/Resona-handheld-0.1.0-portmaster-aarch64.zip`. Note what
+On the RG35XX H with muOS, from `dist/Resona-handheld-0.1.1-portmaster-aarch64.zip`. Note what
 happens at each step; `resona/resona-log.txt` and `resona/log.txt` hold the details.
 
 1. **Install.** Copy `resona/` to `ports` and `Resona.sh` to `ROMS/PORTS`. Resona appears in
@@ -211,6 +211,17 @@ ctest 31/31 MSVC, 34/34 GCC and ASan. Not seen on two real screens nor on the de
 **Phase 6 (2026-12-04).** The device checklist above (install, the bench first, sticks, buttons,
 every node, USB microphone, ten minutes with the log's CPU line, battery, saving, Kerf unchanged).
 Nothing in it has been done yet: it needs the RG35XX H. Nothing was pushed and no release made.
+
+**On the device, then 0.1.1 (2026-12-04).** 0.1.0 ran on the RG35XX H (muOS, copied over SFTP
+by David) and stuttered: the log read audio 49 % of a core, worst block 192 %, with ALSA underruns;
+`resona_bench` there (run from a Ports launcher, as the device has no SSH) put the reverb at 24 %
+and the engine at 33 % (defaults) to 46 % (heaviest), CPU at 1.8 GHz. David asked for the stutter
+to go, the interface in English and an update check in the menu. 0.1.1: the convolver in three
+stages (256 / 2048 / 16384) with the long two as jobs on a worker thread, collected one block later
+(same output to the bit; tests with and without the thread, TSan clean); every word in English
+(node ids unchanged in files and scripts); "check for updates" in the Start menu with Kerf's
+`updater.h` and `portmaster/resona/update.sh` (release tag `resona-muOS`, not published). ctest
+31/31 MSVC, 34/34 GCC and ASan. Not yet run on the device.
 
 ## Tools
 

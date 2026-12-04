@@ -204,6 +204,7 @@ build_portmaster() {
     if [ "$COMPILE_ONLY" = 1 ]; then cp "$pkg"/resona/*.aarch64 "$OUT/"; echo "   -> $OUT/resona.aarch64"; return; fi
 
     text "$HANDHELD/portmaster/Resona.sh" "$pkg/Resona.sh" unix
+    text "$HANDHELD/portmaster/resona/update.sh" "$pkg/resona/update.sh" unix
     local f
     for f in port.json gameinfo.xml README.md; do text "$HANDHELD/portmaster/resona/$f" "$pkg/resona/$f" unix; done
     cp "$HANDHELD/portmaster/resona/screenshot.png" "$pkg/resona/screenshot.png"
@@ -215,6 +216,7 @@ build_portmaster() {
     printf '755\t%s\t%s\n' "$pkg/Resona.sh" "Resona.sh" >> "$manifest"
     printf '755\t%s\t%s\n' "$pkg/resona/resona.aarch64" "resona/resona.aarch64" >> "$manifest"
     printf '755\t%s\t%s\n' "$pkg/resona/resona_bench.aarch64" "resona/resona_bench.aarch64" >> "$manifest"
+    printf '755\t%s\t%s\n' "$pkg/resona/update.sh" "resona/update.sh" >> "$manifest"
     for f in port.json gameinfo.xml README.md screenshot.png; do printf '644\t%s\t%s\n' "$pkg/resona/$f" "resona/$f" >> "$manifest"; done
     for f in "$pkg"/resona/licenses/*; do printf '644\t%s\t%s\n' "$f" "resona/licenses/$(basename "$f")" >> "$manifest"; done
     mkzip "$OUT/$name.zip" "$manifest"

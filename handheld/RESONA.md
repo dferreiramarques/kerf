@@ -4,9 +4,10 @@ Resona is an ambient resynthesis instrument: it listens to a microphone and answ
 arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
 such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
 It is a program of its own, next to Kerf: its own launcher, package, settings and version
-(0.1.0). Kerf itself is not changed by it.
+(0.1.1). Kerf itself is not changed by it.
 
-**Version 0.1.0 has not been started on a handheld yet.** See "What has been tested".
+**0.1.0 ran on an RG35XX H and stuttered; 0.1.1 is the fix, and has not been run on the device
+yet.** See "What has been tested".
 
 Without a microphone Resona listens to a hum of its own (the internal seed), so it always sounds.
 
@@ -33,8 +34,9 @@ The packages:
 
     SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
 
-gives `dist/Resona-handheld-0.1.0-windows-x64.zip` and
-`dist/Resona-handheld-0.1.0-portmaster-aarch64.zip` (with `resona_bench.aarch64`).
+gives `dist/Resona-handheld-0.1.1-windows-x64.zip` and
+`dist/Resona-handheld-0.1.1-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
+and `dist/SHA256SUMS-resona-0.1.1.txt`.
 
 ## Controls
 
@@ -43,21 +45,22 @@ The keyboard is Kerf's, so both programs feel the same on a PC.
 | Pad | Keyboard | |
 |--|--|--|
 | D-pad up/down, L1 / R1 | arrows, Q / R | previous / next node |
-| Left stick | Z X C V | the node's two controls (its XY pad; on deriva, the drift) |
+| Left stick | Z X C V | the node's two controls (its XY pad; on drift, the drift) |
 | Right stick | N M , . | move the node on the map |
 | L2 / R2 held | Ctrl / Shift | fine (x0.2) / coarse (x3) |
-| A | Space / Enter | on entrada: input on / off; on A / B: next engine |
+| A | Space / Enter | on input: input on / off; on A / B: next engine |
 | X | 1 | put the node back in its place |
 | Y | 2 | arpeggio on / off |
-| Select | 3 | map / setup page |
+| Select | 3 | MAP / SETTINGS page |
 | B | Esc | back / close |
-| Start | Tab | menu: continue, settings, help, reset the map, quit |
+| Start | Tab | menu: continue, settings, help, check for updates, reset the map, quit |
 | Select + Start held 1 s | 3 + Tab | quit |
 | | F1 / F11 | help / fullscreen |
 
-The nodes are those of the web app: entrada (the input), sala, vida, A, B, voz, grão, espaço, eco,
-saída and deriva. As in the web app, how far nodes are from each other sets how fast things move.
-The setup page holds scale, root, voicing, both engines, the arpeggio, the input and its
+The nodes are those of the web app, named in English: input, room, life, A, B, voice, grain,
+space, echo, out and drift (files and scripts keep the web app's ids: entrada, sala, vida, A, B,
+voz, grao, espaco, eco, saida, deriva). As in the web app, how far nodes are from each other sets
+how fast things move. The SETTINGS page holds scale, root, voicing, both engines, the arpeggio, the input and its
 channels, and resetting the map.
 
 ## An external screen (HDMI)
@@ -95,8 +98,22 @@ Next to the program: `resona.cfg` (audio buffer and rate, `usb_audio`, the input
 channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, `stage`,
 `panel_seconds`, the pad's axes and buttons), `resona-state.txt` (the sound: every parameter and the place of each
 node, saved a second after a change and on quitting) and `resona-log.txt` (start-up, audio, and a line
-at 10 s and then every minute with the audio's share of one core, its worst block, and how often
-the input ran short or over; the screens found, where the stage went and its share of a core). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
+at 10 s and then every minute with the audio's share of one core, its worst block, the reverb
+thread's share, and how often the input ran short or over; the screens found, where the stage went and its share of a core). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
+
+## Updates
+
+Start menu > check for updates runs `resona/update.sh` (after Kerf's updater, with Kerf's
+`updater.h` in the program). It asks GitHub for the release `resona-muOS` of
+dferreiramarques/kerf; when that holds a newer `Resona-handheld-<version>-portmaster-aarch64.zip`,
+the item reads "get Resona <version>" and A again downloads it, checks it against
+`SHA256SUMS-resona-<version>.txt` from the same release, checks that the new program starts, and
+puts the files in place (`Resona.sh` too). `resona.cfg`, `resona-state.txt` and the logs stay; the
+old program is kept as `resona.aarch64.prev`. Start Resona again to use the new one. Offline, or
+with no such release, it says so and nothing changes. Only the PortMaster package has the script;
+elsewhere the item says updates are for the handheld package. **No `resona-muOS` release has been
+published yet**: to make one, upload the PortMaster zip and its SHA256SUMS file built by
+`build-resona-release.sh` to a release with that tag.
 
 ## Battery
 
@@ -108,7 +125,8 @@ rendered in the audio callback only.
 ## What was simplified from the web app
 
 - The vocoder has 8 bands; note voices are capped at 16 and grains at 24 (the oldest is stolen).
-- The reverb is the web app's convolution (3.2 s), done as a partitioned convolver.
+- The reverb is the web app's convolution (3.2 s), done as a partitioned convolver in three stages
+  (256 / 2048 / 16384 samples); the two long ones run on a thread of their own (see `convolver.h`).
 - The compressor follows Chromium's curve and makeup, with a simpler (one-pole) level detector.
 - No echo cancellation, so no speakers / headphones output choice: use headphones with a mic.
 - The projector view is the stage on an external screen (above), with fewer puffs of smoke than
@@ -120,15 +138,28 @@ rendered in the audio callback only.
 
 ## What has been tested
 
-**Nothing has been run on a handheld yet.** Everything below ran on a Windows 11 PC (Ryzen 5
-4600H) and in WSL (Debian) on it.
+**On the RG35XX H (muOS, SDL 2.28.5), 0.1.0** started from the PortMaster package, found the pad,
+opened ALSA at 48 kHz in blocks of 512 and played the seed. Its log read "audio 49.0 % of a core
+(worst block 192 %)", and the launcher's log was full of ALSA underruns: the stutter that was
+heard. `resona_bench` on the device (CPU at 1.8 GHz, governor schedutil): the reverb alone 24.1 %
+of a core, the whole engine 33.3 % at the defaults and 46.1 % in the heaviest settings, about 8 to
+10 times the PC's figures. The reverb did all of its long work in one block of four, which made
+the worst block. Pad, sticks, HDMI and a microphone were not reported on.
 
-- Core: 46 tests / 193241 checks, green with MSVC, GCC 14, GCC with ASan + UBSan, and as aarch64
-  binaries (Zig, `-mcpu=cortex_a53`) under qemu-user. They cover the Web Audio building blocks,
-  the convolver against direct convolution, the engines, the harmony and pitch detector, that
+**0.1.1** reworks the reverb for this (three stages, the long two on a thread of their own). It has
+**not been run on the device yet**: the log's minute line and `resona_bench` there will tell.
+
+Everything below ran on a Windows 11 PC (Ryzen 5 4600H) and in WSL (Debian) on it.
+
+- Core: 49 tests / 193248 checks, green with MSVC, GCC 14, GCC with ASan + UBSan and GCC with
+  ThreadSanitizer (no reports); 0.1.0's 46 tests also as aarch64 binaries (Zig,
+  `-mcpu=cortex_a53`) under qemu-user (not repeated for 0.1.1: no qemu at hand). They cover the Web Audio building blocks,
+  the convolver against direct convolution (two and three stages, with and without its thread, the
+  thread giving the same output to the bit), the engines, the harmony and pitch detector, that
   rendering never allocates, that the output does not depend on the host's buffer size, and that
   Resona sounds without a microphone.
-- Program: 19 interface tests (243 checks) and 5 scripted sessions (the nodes, the setup page and
+- Program: 20 interface tests (252 checks; one walks the update check with a pretend updater) and
+  5 scripted sessions (the nodes, the setup page and
   menu, the seed without an input, listening to a pretend input, the stage), green with MSVC, GCC 14 and GCC
   ASan + UBSan.
 - The Windows package made by `build-resona-release.sh` (Zig) ran on the PC with real audio
@@ -136,7 +167,13 @@ rendered in the audio callback only.
   passed, the screen was right, the log read 4.7 % of a core for the audio) and one start without
   a script, closed from the window, which wrote `resona.cfg` and `resona-state.txt`. It has not
   been played by hand with a pad or a real microphone.
-- The aarch64 build links (against a stand-in libSDL2, as Kerf's does) but has never been started.
+- The aarch64 build links against a stand-in libSDL2, as Kerf's does; 0.1.0's ran on the device
+  (above), 0.1.1's has not been started.
+- `update.sh` ran in WSL against a pretend `curl` (no network): offline, no release, up to date,
+  a newer version, and a whole install from a pretend release made with the real `Resona.sh` (the
+  settings stayed, the old program was kept, the launcher was replaced). It has not talked to
+  GitHub, and no release exists for it to find.
+- The English screens were looked at in screenshots (map, settings, menu, help): every line fits.
 - The external screen: the stage's rules (where it goes for one or two screens, the panel's size
   and fading) have unit tests, the stage itself has tests (each node lit where it is, the same
   picture twice from the same seed) and a scripted session that uses the controls while it is
@@ -147,9 +184,11 @@ rendered in the audio callback only.
   whether it reports two screens, or one (the TV) at its own size, or keeps saying 640x480 while it
   scales the picture to the TV. In the last case Resona cannot tell and shows only the controls,
   as before. The log's `screens:` line says which.
-- CPU: the whole engine takes 4.1 % of one PC core at the defaults (4.2 % with an input, 6.1 % in
-  the heaviest settings). The A53 is much slower; how much is not known until `resona_bench` runs
-  on the device (qemu cannot tell). The budget is 30 to 40 % of one A53 core.
+- CPU on the PC (`resona_bench`, 0.1.1): the audio thread takes 2.4 % of one core at the defaults
+  and the reverb's thread 1.2 % more (3.7 % all in one thread; 0.1.0 took 4.1 %); 4.4 % + 1.5 % in
+  the heaviest settings. The slowest block fell from 33 % of its time (all in one thread) to 7 %.
+  On the A53 that would put the audio thread near 22 % of a core at the defaults, if the device
+  keeps the PC's ratio; the budget is 30 to 40 %.
 - Renders made with `resona_render` (48 kHz, float WAV, not shipped): the seed at defaults, rms
   -21.4 dBFS, peak -5.5 dBFS; another seed, peak -0.1 dBFS; dense settings, rms -19.9 dBFS; a
   synthetic hummed input, rms -16.0 dBFS, peak -0.9 dBFS. They have been measured, not compared

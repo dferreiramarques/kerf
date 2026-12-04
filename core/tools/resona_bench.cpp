@@ -29,6 +29,7 @@ using namespace kerf::resona;
 namespace
 {
     volatile float g_sink = 0.0f;   // keeps the optimiser from dropping the work
+    double g_worst = 0.0;           // the last timeIt's slowest block, as a share of its own time
 
     double timeIt (double seconds, double rate, int block, const std::function<void (float*, float*, int)>& fn)
     {
@@ -36,6 +37,8 @@ namespace
         Rng rng (1);
         const long total = (long) (seconds * rate);
         double busy = 0.0;
+        g_worst = 0.0;
+        const double blockSeconds = block / rate;
 
         for (long done = 0; done < total; done += block)
         {
@@ -47,7 +50,9 @@ namespace
 
             const auto t0 = std::chrono::steady_clock::now();
             fn (l.data(), r.data(), block);
-            busy += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            const double spent = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            busy += spent;
+            g_worst = std::max (g_worst, 100.0 * spent / blockSeconds);
             g_sink = g_sink + l[0] + r[(size_t) block - 1];
         }
 
@@ -74,15 +79,29 @@ int main (int argc, char** argv)
     std::printf ("resona_bench: %.0f s of audio at %.0f Hz, blocks of %d (%% of one core)\n", seconds, rate, block);
 
     double total = 0.0;
-    auto report = [&] (const char* name, double pct) { total += pct; std::printf ("  %-44s %6.2f %%\n", name, pct); };
+    // each line: the average share of a core, then the slowest block's time as a share of the
+    // time that block of audio lasts (over 100 % the sound card runs dry)
+    auto report = [&] (const char* name, double pct) { total += pct; std::printf ("  %-44s %6.2f %%  worst block %4.0f %%\n", name, pct, g_worst); };
 
     // the reverb: Resona's 3.2 s impulse, stereo
+    const auto ir = makeResonaIR (3.2, rate, 1);
+    // (not summed: for comparison) the two-stage convolver of 0.1.0, and the three stages in one thread
+    auto convolverAlone = [&] (const char* name, int mid, int tail) {
+        StereoConvolver conv;
+        conv.prepare (ir, false, 256, mid, tail);
+        const double pct = timeIt (seconds, rate, block, [&] (float* l, float* r, int n) { conv.process (l, r, l, r, n); });
+        std::printf ("  %-44s %6.2f %%  worst block %4.0f %%  (not summed)\n", name, pct, g_worst);
+    };
+    convolverAlone ("convolver 3.2 s stereo, 256 / 2048 (0.1.0)", 2048, 0);
+    convolverAlone ("convolver, 256 / 2048 / 16384, one thread", 2048, 16384);
     {
         StereoConvolver conv;
-        conv.prepare (makeResonaIR (3.2, rate, 1));
-        report ("convolver 3.2 s stereo (256 / 2048)", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+        conv.prepare (ir, true);
+        conv.takeWorkerBusySeconds();
+        report ("convolver, long stages on a thread", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
             conv.process (l, r, l, r, n);
         }));
+        std::printf ("  %-44s %6.2f %%\n", "  + its thread (on another core)", 100.0 * conv.takeWorkerBusySeconds() / seconds);
     }
 
     // two pad engines: 3 slots x (2 saws + sub), stereo low-pass
@@ -285,26 +304,30 @@ int main (int argc, char** argv)
     std::printf ("  %-44s %6.2f %%\n", "sum of Resona's classes above", total);
 
     // the whole graph, as the program runs it (input: the bench's noise, or the internal seed)
-    std::printf ("The whole engine (ResonaEngine::render):\n");
-    auto whole = [&] (const char* name, EngineState s) {
+    std::printf ("The whole engine (ResonaEngine::render, the reverb's long stages on their own thread as in the program):\n");
+    auto whole = [&] (const char* name, EngineState s, bool thread) {
         auto e = std::make_unique<ResonaEngine>();
-        e->prepare (rate, 77, s);
+        e->prepare (rate, 77, s, thread);
+        e->takeReverbThreadSeconds();
         std::vector<float> out ((size_t) block * 2);
         const double pct = timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
             e->render (out.data(), n, s.inputPresent ? l : nullptr);
             l[0] = out[0];
             r[(size_t) n - 1] = out[(size_t) n * 2 - 1];
         });
-        std::printf ("  %-44s %6.2f %%   (notes %u, grains now %d)\n", name, pct,
+        std::printf ("  %-44s %6.2f %%  worst block %4.0f %%  (notes %u, grains now %d)\n", name, pct, g_worst,
                      (unsigned) (e->status().notes[0].load() + e->status().notes[1].load()), e->status().grains.load());
+        if (thread)
+            std::printf ("  %-44s %6.2f %%\n", "  + the reverb's thread (on another core)", 100.0 * e->takeReverbThreadSeconds() / seconds);
     };
     {
         EngineState s;
         Constellation c;
         s.d = c.derive (s.p);
-        whole ("defaults, no microphone (seed)", s);
+        whole ("defaults, no microphone, all in one thread", s, false);
+        whole ("defaults, no microphone (seed)", s, true);
         s.inputPresent = true;
-        whole ("defaults, microphone (noise)", s);
+        whole ("defaults, microphone (noise)", s, true);
         // the heaviest corners: every colour, dense notes and grains, a vocoder engine
         s.p.move = 1.0f;
         s.p.texture = 1.0f;
@@ -312,7 +335,7 @@ int main (int argc, char** argv)
         s.p.engB = EngineType::vocoder;
         s.d.charPcm = s.d.charFm = s.d.charGrain = s.d.charNoise = 0.25f;
         s.d.beatA = s.d.beatB = 0.12f;
-        whole ("worst case: all colours, dense notes, grains", s);
+        whole ("worst case: all colours, dense notes, grains", s, true);
     }
     return 0;
 }

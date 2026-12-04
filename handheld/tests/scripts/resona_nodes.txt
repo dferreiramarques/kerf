@@ -1,4 +1,4 @@
-# Resona, the NÓS page: pick a node, move its XY pad with the left stick and its place on the map
+# Resona, the MAP page: pick a node, move its XY pad with the left stick and its place on the map
 # with the right stick, put it back, change an engine and the arpeggio.
 # Run from the repository root:  resona_headless --script handheld/tests/scripts/resona_nodes.txt
 # The clock is fixed at 60 frames per second; a full stick moves a pad value 0.5 a second.
@@ -22,12 +22,12 @@ stick r -1 0 30
 expect moved A yes
 press x
 expect moved A no
-expect toast no seu lugar
+expect toast back in its place
 
 # A: the next engine (pad -> vocoder); Y: the arpeggio off and on
 press a
 expect param engA 1
-expect toast motor A: vocoder
+expect toast engine A: vocoder
 press y
 expect param arpOn 0
 press y

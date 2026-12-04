@@ -268,17 +268,17 @@ namespace kerf::resona::app
     std::string Listener::statusText() const
     {
         if (hub_ == nullptr || (sources_.empty() && ! hub_->isOpen()))
-            return "Sem entrada: Resona ouve a sua semente";
+            return "No input: Resona listens to its seed";
         switch (status_.state)
         {
-            case InputState::idle: return "À procura da entrada...";
-            case InputState::starting: return "A abrir " + sourceName() + "...";
-            case InputState::failed: return status_.message.empty() ? std::string ("A entrada não abriu") : status_.message;
-            case InputState::ended: return status_.message.empty() ? std::string ("A entrada parou") : "A entrada parou: " + status_.message;
+            case InputState::idle: return "Looking for the input...";
+            case InputState::starting: return "Opening " + sourceName() + "...";
+            case InputState::failed: return status_.message.empty() ? std::string ("The input did not open") : status_.message;
+            case InputState::ended: return status_.message.empty() ? std::string ("The input stopped") : "The input stopped: " + status_.message;
             case InputState::running:
                 if (framesSeen_ == 0 && sinceStart_ > kQuietSeconds)
-                    return "Não chega som de " + sourceName();
-                return "A ouvir " + sourceName();
+                    return "No sound comes from " + sourceName();
+                return "Listening to " + sourceName();
         }
         return {};
     }

@@ -90,7 +90,9 @@ namespace kerf::resona
         static constexpr int kMaxBlock = 4096;
 
         // ---- before audio starts
-        void prepare (double sampleRate, uint32_t seed, const EngineState& initial);
+        // reverbThread: the reverb's long stages run on a thread of their own (the program does
+        // this; tests and tools may leave it off: the sound is the same, to the bit)
+        void prepare (double sampleRate, uint32_t seed, const EngineState& initial, bool reverbThread = false);
 
         // ---- UI thread
         void setState (const EngineState& s) noexcept { mailbox_.write (s); }
@@ -104,6 +106,8 @@ namespace kerf::resona
         const EngineStatus& status() const noexcept { return status_; }
 
         double sampleRate() const noexcept { return rate_; }
+        // Seconds the reverb's thread worked since the last call (0 without one).
+        double takeReverbThreadSeconds() noexcept { return space_.takeReverbThreadSeconds(); }
 
     private:
         struct Beat

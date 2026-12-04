@@ -1,5 +1,22 @@
 # Resona changes
 
+## 0.1.1
+
+- **The sound no longer stutters on the RG35XX H** (meant to: not yet heard on the device). 0.1.0
+  took 49 % of an A53 core for the audio there, and one callback in a few took 192 % of its time:
+  the sound card ran dry. Most of it was the reverb, which did all of its long work in one go
+  every 2048 samples. The reverb is now a convolution in three stages (256 / 2048 / 16384) and the
+  two long ones run on a thread of their own, on another core, one block ahead of when they are
+  heard. The sound is the same, to the bit.
+- **In English**: every word on screen, the help and the messages. The nodes are input, room,
+  life, A, B, voice, grain, space, echo, out and drift; files and scripts keep the web app's ids, so
+  a saved sound loads as it was.
+- **Check for updates** in the Start menu: asks GitHub whether there is a newer Resona for
+  handhelds and, with A again, puts it in place (your settings and your sound stay; the old
+  program is kept). Start Resona again afterwards. No such release has been published yet.
+- `resona_bench` prints each part's slowest block too, and the log's minute line the reverb
+  thread's share of a core.
+
 ## 0.1.0
 
 - **First version of Resona for handhelds**, a port of the web app on Kerf's handheld code: the
@@ -13,4 +30,4 @@
   constellation fills the TV while the controls stay on the handheld's screen, or, when the TV is
   the only screen, sit in a corner panel that fades when the controls rest. Unplugging brings
   everything back. `stage` and `panel_seconds` in `resona.cfg`; `--stage window` on a PC.
-- Not yet started on a handheld; see "What has been tested" in RESONA.md.
+- Ran on an RG35XX H (muOS): it sounded, and stuttered (see 0.1.1).
