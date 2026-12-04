@@ -1,8 +1,8 @@
 # Changes
 
-## Unreleased
+## 0.5.3
 
-- **The menu says which Kerf this is**: "Kerf 0.5.2" at the right of the title bar of the Start
+- **The menu says which Kerf this is**: "Kerf 0.5.3" at the right of the title bar of the Start
   menu and of the settings. The version now lives in `src/version.h` (`build-release.sh` reads it
   there); to publish an update, raise it in that file.
 

@@ -1,5 +1,7 @@
-KERF PARA O RG35XX H (PortMaster) - versão 0.5.2
+KERF PARA O RG35XX H (PortMaster) - versão 0.5.3
 ================================================
+
+NOVO NA 0.5.3: o menu (Start) mostra a versão do Kerf no canto direito do título.
 
 NOVO NA 0.5.2: gasta menos bateria quando nada se mexe (menos imagens por segundo; desliga-se
 com power_save = 0 no kerf.cfg), e com o autosave ligado o cabeçalho volta a dizer AUTOSAVED

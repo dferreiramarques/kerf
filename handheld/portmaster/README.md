@@ -6,7 +6,7 @@ or from a USB MIDI keyboard, and put them in a 16-step pattern on the sequencer 
 the Record page; Select goes round the pages of the set you are on (record / sample library /
 project library, and slicer / sequencer). It is the handheld version of the Kerf web app (https://kerf.monco.io).
 
-**Version 0.5.2.** New: Kerf uses less battery when nothing moves (fewer frames a second;
+**Version 0.5.3.** New: the Start menu shows the version of Kerf in its title bar. **0.5.2:** Kerf uses less battery when nothing moves (fewer frames a second;
 `power_save = 0` in `kerf.cfg` turns it off), and with the autosave on the header says AUTOSAVED
 instead of UNSAVED; not tried on the device yet. **0.5.1:** muOS no longer dims the screen, mutes or sleeps while Kerf plays or
 records, and when the handheld is online `Kerf.sh` updates Kerf from the GitHub release before
