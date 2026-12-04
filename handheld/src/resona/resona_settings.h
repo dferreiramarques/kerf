@@ -1,0 +1,71 @@
+#pragma once
+
+// Resona's two small text files, next to the program:
+//  - resona.cfg: settings (sound device, pad, display, the input), "key = value" like kerf.cfg;
+//  - resona-state.txt: the sound itself (every value of P, the engines, the harmony and where each
+//    node is on the map), saved a moment after it changes and read back at start.
+// Unknown lines are ignored and every value is range-checked on load, so a damaged or hand-edited
+// file never breaks start-up.
+
+#include <filesystem>
+#include <string>
+
+#include "config.h"
+#include "resona/constellation.h"
+#include "resona/params.h"
+
+namespace kerf::resona::app
+{
+    struct Settings
+    {
+        // sound
+        int audioBuffer = 512;       // frames per audio callback
+        int audioRate = 48000;       // Resona's rate; the device may give another, the engine follows
+
+        // controls (the same meaning as in kerf.cfg)
+        bool swapAB = false, swapXY = false;
+        float stickSpeed = 0.5f;     // a fully pushed stick moves a pad value by this much per second
+        float deadzone = 0.15f;
+        int joyAxis[4] = { 0, 1, 2, 3 };
+        int joyButton[kerf::ui::kBtnCount] = { -1, -1, -1, -1, 0, 1, 2, 3, 4, 5, 8, 9, 7, 6 };
+
+        // display
+        bool fullscreen = false;
+        int windowScale = 2;
+        bool powerSave = true;
+
+        // the input (as the Record page of Kerf names it)
+        bool usbAudio = true;        // read USB microphones the system has no driver for (Linux)
+        std::string input;           // the input used last
+        std::string channels;        // the channels taken from it ("1+2  stereo", "mix 1+2", ...)
+
+        void sanitize();
+        std::string serialize() const;
+        static Settings parse (const std::string& text);
+        static Settings load (const std::filesystem::path& file);
+        bool save (const std::filesystem::path& file) const;
+
+        // What Kerf's pad reader (SdlInput) needs.
+        kerf::ui::Config padConfig() const;
+    };
+
+    // The sound: P and the node positions.
+    struct SoundState
+    {
+        Params p;
+        Constellation map;
+
+        std::string serialize() const;
+        static SoundState parse (const std::string& text);
+        static SoundState load (const std::filesystem::path& file);
+        bool save (const std::filesystem::path& file) const;
+    };
+
+    // One of P's values by the web app's name ("drywet", "lvlA", ... and arpOn, inOn, scale, root,
+    // voicing, engA, engB, arpOct, arpPat as numbers). False for an unknown name.
+    bool paramByName (const Params& p, const std::string& name, float& out);
+
+    // Writes `text` next to `file` and renames it over it (a dead battery leaves the old file).
+    bool saveText (const std::filesystem::path& file, const std::string& text);
+    std::string loadText (const std::filesystem::path& file);
+}

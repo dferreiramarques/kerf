@@ -1,0 +1,18 @@
+# Resona with no input at all: it listens to its own seed, plays, and its arpeggio sounds.
+
+frames 2
+expect listening no
+wait 10
+expect sound yes
+expect notes some
+# the output can be switched to the raw input only (cru), which is silent without an input
+press up
+expect node entrada
+press up
+expect node deriva
+press up
+expect node saida
+stick l -1 0 150
+expect param drywet 0
+wait 5
+expect sound no

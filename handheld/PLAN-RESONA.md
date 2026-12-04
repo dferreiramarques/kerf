@@ -89,18 +89,22 @@ three-line report here under "Progress". No push, no release.
 
 ## Controls (phase 4 detail)
 
+The keyboard is Kerf's own mapping (`sdl_input`), so both programs feel the same on a PC.
+
 | Pad | Keyboard | |
 |--|--|--|
 | D-pad up/down, L1 / R1 | arrows, Q / R | previous / next node (sala, vida, A, B, voz, grão, espaço, eco, saída, deriva, entrada) |
-| Left stick | W A S D | the node's XY pad (deriva: drift vector) |
-| Right stick | I J K L | move the node on the map (distance = time) |
-| L2 / R2 held | Ctrl / Shift | fine (x0.1) / coarse (x4) |
-| A | Space | on the entrada node: input on / off; on A / B: next engine type |
-| Y | 2 | arpeggio on / off (web key A) |
+| Left stick | Z X C V | the node's XY pad (deriva: drift vector) |
+| Right stick | N M , . | move the node on the map (distance = time) |
+| L2 / R2 held | Ctrl / Shift | fine (x0.2) / coarse (x3) |
+| A | Space / Enter | on entrada: input on / off; on A / B: next engine type |
 | X | 1 | reset the selected node's position |
+| Y | 2 | arpeggio on / off (web key A) |
 | Select | 3 | NODES / SETUP page |
 | B | Esc | back / close |
-| Start | Tab | menu: setup, input, settings, help, quit |
+| Start | Tab | menu: continue, settings, help, reset the constellation, quit |
+| Select + Start held 1 s | 3 + Tab | quit |
+| | F1 / F11 | help / fullscreen |
 
 ## Device checklist (phase 6, for David)
 
@@ -145,9 +149,18 @@ buffer and late by 32 samples; clamped to +-1 after the limiter, as the browser'
 core: defaults 4.1 (seed) / 4.2 (mic), worst case (every colour, dense notes, grains) 6.1. Tools:
 `resona_render` (WAV, headless, deterministic, optional input WAV, `--set name=value`).
 
+**Phase 4 (2026-12-04).** `handheld/src/resona/`: `ResonaApp` (nodes and setup pages, menu, help,
+toasts, state published by diff, sound saved 1 s after a change), `Listener` (Kerf's InputHub as the
+Record page uses it, one channel or a pair's mix, linear resampling, drift guard), settings and
+state files, `resona_headless` + `ResonaScript`, the SDL program `main_resona.cpp` and
+`tools/build-resona-release.sh` (Zig: `resona.exe` and `resona.aarch64` link). 14 UI tests /
+200 checks and 4 scripts; ctest 30/30 on MSVC, 33/33 on GCC 14 and GCC ASan+UBSan (WSL). The
+Windows exe ran a script with WASAPI at 48 kHz and the fake input: heard, drawn, exit 0.
+
 ## Tools
 
-- Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless; no SDL2 found yet.
+- Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless. SDL2 2.30.11 MinGW devel
+  (with David's leave) unpacked in the session scratchpad; pass it as `SDL2_WIN` to the build script.
 - WSL Debian: GCC 14, no sudo. With David's leave (2026-12-04): `pip install --user cmake ziglang`
   and qemu-user unpacked into `~/.local/qemu` (apt lists kept in `~/.local/apt`). The script that
   builds and runs the core natively and under qemu is reproduced in phase reports when used.

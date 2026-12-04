@@ -1,0 +1,429 @@
+// Tests for Resona's interface (handheld/src/resona): its settings and state files, the FIFO that
+// carries the input to the audio thread, the input it listens to (Kerf's InputHub with pretend
+// inputs), the app's controls on both pages, the menu and the help, and that the help fits.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "canvas.h"
+#include "fake_input.h"
+#include "input.h"
+#include "minitest.h"
+#include "resona/resona_app.h"
+#include "resona/resona_help.h"
+#include "resona/resona_script.h"
+#include "resona/resona_settings.h"
+#include "theme.h"
+
+using namespace kerf::resona;
+using namespace kerf::resona::app;
+using kerf::ui::Btn;
+using kerf::ui::Pad;
+using kerf::ui::PadTracker;
+namespace fs = std::filesystem;
+
+namespace
+{
+    constexpr float kDt = 1.0f / 60.0f;
+
+    fs::path tempFile (const char* name)
+    {
+        const auto t = std::chrono::steady_clock::now().time_since_epoch().count();
+        return fs::temp_directory_path() / ("resona-test-" + std::to_string (t) + "-" + name);
+    }
+
+    // An app with a prepared engine and no files, as the headless runner makes it.
+    struct Rig
+    {
+        std::unique_ptr<ResonaEngine> engine = std::make_unique<ResonaEngine>();
+        SampleFifo fifo;
+        Settings settings;
+        kerf::ui::InputHub hub;
+        std::unique_ptr<ResonaApp> app;
+        PadTracker tracker;
+        std::vector<float> out = std::vector<float> (1600);
+
+        explicit Rig (bool fakeInput = false)
+        {
+            SoundState s;
+            EngineState e;
+            e.p = s.p;
+            e.d = s.map.derive (s.p);
+            engine->prepare (48000.0, 1, e);
+            if (fakeInput)
+                hub.add (std::make_unique<kerf::ui::FakeInput> (kerf::ui::demoInputs()));
+            app = std::make_unique<ResonaApp> (*engine, fifo, settings, s, fs::path(), fs::path());
+            app->setInputHub (fakeInput ? &hub : nullptr);
+        }
+
+        ~Rig() { app.reset(); }
+
+        void frames (int n)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                app->update (tracker.frame (kDt), kDt);
+                std::vector<float> in (800);
+                fifo.readPrimed (in.data(), 800, 2048);
+                engine->render (out.data(), 800, in.data());
+            }
+        }
+
+        void press (Btn b)
+        {
+            tracker.setButton (b, true, PadTracker::Source::script);
+            frames (2);
+            tracker.setButton (b, false, PadTracker::Source::script);
+            frames (2);
+        }
+
+        void stick (bool left, float x, float y, int n)
+        {
+            tracker.setSticks (left ? x : 0, left ? y : 0, left ? 0 : x, left ? 0 : y, PadTracker::Source::script);
+            frames (n);
+            tracker.setSticks (0, 0, 0, 0, PadTracker::Source::script);
+            frames (1);
+        }
+    };
+}
+
+// ------------------------------------------------------------------------------------- files
+
+KTEST (ResonaSettings, RoundTripAndRangeChecks)
+{
+    Settings s;
+    s.audioBuffer = 256;
+    s.audioRate = 44100;
+    s.swapAB = true;
+    s.input = "usb:0644:805f@1-1.2#2";
+    s.channels = "mix 1+2";
+    s.joyButton[(int) Btn::A] = 7;
+    const Settings r = Settings::parse (s.serialize());
+    EXPECT_EQ (r.audioBuffer, 256);
+    EXPECT_EQ (r.audioRate, 44100);
+    EXPECT (r.swapAB);
+    EXPECT_TEXT (r.input, s.input);          // a '#' in an input's name is kept
+    EXPECT_TEXT (r.channels, "mix 1+2");
+    EXPECT_EQ (r.joyButton[(int) Btn::A], 7);
+
+    const Settings bad = Settings::parse ("audio_buffer = 99999\naudio_rate = 12345\ndeadzone = 3\nnonsense\nwindow_scale = -4\n");
+    EXPECT_EQ (bad.audioBuffer, 4096);
+    EXPECT_EQ (bad.audioRate, 48000);
+    EXPECT_NEAR (bad.deadzone, 0.6f, 1e-6f);
+    EXPECT_EQ (bad.windowScale, 1);
+}
+
+KTEST (ResonaSettings, SoundRoundTripKeepsParamsAndTheMap)
+{
+    SoundState s;
+    s.p.drywet = 0.25f;
+    s.p.lvlB = 0.9f;
+    s.p.scale = Scale::dorian;
+    s.p.root = 9;
+    s.p.engA = EngineType::noise;
+    s.p.arpDeg = { false, true, false, false, true, false, true };
+    s.p.arpOn = false;
+    s.map.setPosition (Node::A, 0.1f, 0.9f);
+    const SoundState r = SoundState::parse (s.serialize());
+    EXPECT_NEAR (r.p.drywet, 0.25f, 1e-6f);
+    EXPECT_NEAR (r.p.lvlB, 0.9f, 1e-6f);
+    EXPECT (r.p.scale == Scale::dorian);
+    EXPECT_EQ (r.p.root, 9);
+    EXPECT (r.p.engA == EngineType::noise);
+    EXPECT (r.p.arpDeg == s.p.arpDeg);
+    EXPECT (! r.p.arpOn);
+    EXPECT_NEAR (r.map.position (Node::A)[0], 0.1f, 1e-6f);
+    EXPECT_NEAR (r.map.position (Node::A)[1], 0.9f, 1e-6f);
+
+    // out of range, or no degree at all: clamped / ignored
+    const SoundState bad = SoundState::parse ("volume = 7\nscale = 99\nroot = -1\narpDeg = 0000000\npos_sala = 3 -2\n");
+    EXPECT_NEAR (bad.p.volume, 1.0f, 1e-6f);
+    EXPECT (bad.p.scale == Scale::wholeTone);
+    EXPECT_EQ (bad.p.root, 11);
+    EXPECT (bad.p.arpDeg == Params {}.arpDeg);
+    EXPECT_NEAR (bad.map.position (Node::sala)[0], 1.0f, 1e-6f);
+    EXPECT_NEAR (bad.map.position (Node::sala)[1], 0.0f, 1e-6f);
+}
+
+KTEST (ResonaSettings, FilesAreWrittenAndReadBack)
+{
+    const fs::path f = tempFile ("state.txt");
+    SoundState s;
+    s.p.texture = 0.77f;
+    EXPECT (s.save (f));
+    EXPECT_NEAR (SoundState::load (f).p.texture, 0.77f, 1e-6f);
+    EXPECT (! fs::exists (fs::path (f.string() + ".tmp")));
+    std::error_code ec;
+    fs::remove (f, ec);
+    // a missing file gives the defaults
+    EXPECT_NEAR (SoundState::load (f).p.texture, Params {}.texture, 1e-6f);
+}
+
+// -------------------------------------------------------------------------------------- fifo
+
+KTEST (ResonaFifo, KeepsOrderDropsWhenFullAndWaitsForItsCushion)
+{
+    SampleFifo f (100);
+    std::vector<float> x (150), y (150);
+    for (int i = 0; i < 150; ++i)
+        x[(size_t) i] = (float) i;
+    EXPECT_EQ (f.write (x.data(), 60), 60);
+    EXPECT_EQ (f.read (y.data(), 40), 40);
+    EXPECT_EQ (y[39], 39.0f);
+    EXPECT_EQ (f.write (x.data() + 60, 90), 80);          // 20 left + 80 = full
+    EXPECT_EQ (f.dropped(), 10u);
+    EXPECT_EQ (f.read (y.data(), 150), 100);
+    EXPECT_EQ (y[0], 40.0f);
+    EXPECT_EQ (y[99], 139.0f);
+    EXPECT_EQ (y[100], 0.0f);                              // starved: silence
+    EXPECT (f.starved() > 0);
+
+    SampleFifo g (1000);
+    EXPECT_EQ (g.write (x.data(), 50), 50);
+    EXPECT_EQ (g.readPrimed (y.data(), 10, 100), 0);       // not yet 100 waiting
+    EXPECT_EQ (g.write (x.data(), 50), 50);
+    EXPECT_EQ (g.readPrimed (y.data(), 10, 100), 10);
+}
+
+// ---------------------------------------------------------------------------------- listener
+
+KTEST (ResonaListener, ListensToThePretendMicrophoneAtTheEngineRate)
+{
+    SampleFifo fifo (1 << 16);
+    kerf::ui::InputHub hub;
+    hub.add (std::make_unique<kerf::ui::FakeInput> (kerf::ui::demoInputs()));
+    Listener l (fifo);
+    l.attach (&hub);
+    l.begin ("fake:mixer", "4", 48000.0);       // the 12-channel mixer at 44.1 kHz, channel 4
+    std::vector<float> sink (4096);
+    int got = 0;
+    for (int i = 0; i < 60; ++i)
+    {
+        l.update (1.0 / 60.0);
+        while (fifo.available() > 0)
+            got += fifo.read (sink.data(), std::min (4096, fifo.available()));
+    }
+    EXPECT (l.present());
+    EXPECT_TEXT (l.sourceName(), "Pretend 12-channel mixer");
+    EXPECT_TEXT (l.channelsLabel(), "4");
+    EXPECT_NEAR ((double) got, 48000.0, 48000.0 * 0.03);   // a second at 44.1 kHz, resampled to 48 kHz
+    EXPECT (l.level() > 0.2f);                             // channel 4: amplitude 0.26
+
+    // no pair is listened to as stereo: each pair is its mix
+    for (int k = 0; k < 40; ++k)
+    {
+        l.chooseChannels (1);
+        const std::string c = l.channelsLabel();
+        EXPECT (c.find ('+') == std::string::npos || c.rfind ("mix ", 0) == 0);
+    }
+    l.end();
+}
+
+KTEST (ResonaListener, NoInputMeansTheSeed)
+{
+    SampleFifo fifo;
+    Listener l (fifo);
+    l.begin ("", "", 48000.0);
+    l.update (0.1);
+    EXPECT (! l.present());
+    EXPECT_TEXT (l.statusText(), "Sem entrada: Resona ouve a sua semente");
+}
+
+// --------------------------------------------------------------------------------------- app
+
+KTEST (ResonaApp, PickANodeAndMoveItsPadAndItsPlace)
+{
+    Rig r;
+    EXPECT (r.app->selected() == Node::sala);
+    r.press (Btn::Down);
+    EXPECT (r.app->selected() == Node::vida);
+    r.press (Btn::R1);
+    EXPECT (r.app->selected() == Node::A);
+    r.press (Btn::L1);
+    r.press (Btn::Up);
+    r.press (Btn::Up);
+    EXPECT (r.app->selected() == Node::entrada);      // wraps round
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    EXPECT (r.app->selected() == Node::A);
+
+    // left stick: brightA (X) and lvlA (Y, up = more)
+    const float b0 = r.app->params().brightA, l0 = r.app->params().lvlA;
+    r.stick (true, 1.0f, 0.0f, 30);
+    EXPECT (r.app->params().brightA > b0 + 0.2f);
+    r.stick (true, 0.0f, 1.0f, 30);
+    EXPECT (r.app->params().lvlA < l0 - 0.2f);
+
+    // a stick inside the dead zone moves nothing
+    const float b1 = r.app->params().brightA;
+    r.stick (true, 0.1f, 0.0f, 30);
+    EXPECT_NEAR (r.app->params().brightA, b1, 1e-6f);
+
+    // right stick: the node's place; X puts it back
+    const auto p0 = r.app->map().position (Node::A);
+    r.stick (false, -1.0f, 0.0f, 30);
+    EXPECT (r.app->map().position (Node::A)[0] < p0[0] - 0.05f);
+    r.press (Btn::X);
+    EXPECT_NEAR (r.app->map().position (Node::A)[0], p0[0], 1e-6f);
+
+    // the distance vida-A is A's beat: moving A away slows it
+    const float beat0 = r.app->derived().beatA;
+    r.stick (false, 1.0f, 1.0f, 40);
+    EXPECT (r.app->derived().beatA > beat0);
+}
+
+KTEST (ResonaApp, ButtonsDoWhatTheHelpSays)
+{
+    Rig r;
+    r.press (Btn::Down);
+    r.press (Btn::Down);                       // A
+    EXPECT (r.app->params().engA == EngineType::pad);
+    r.press (Btn::A);
+    EXPECT (r.app->params().engA == EngineType::vocoder);
+    EXPECT (r.app->toast().find ("vocoder") != std::string::npos);
+    EXPECT (r.app->params().arpOn);
+    r.press (Btn::Y);
+    EXPECT (! r.app->params().arpOn);
+
+    // entrada: A switches the input
+    for (int i = 0; i < 8; ++i)
+        r.press (Btn::Down);
+    EXPECT (r.app->selected() == Node::entrada);
+    r.press (Btn::A);
+    EXPECT (! r.app->params().inOn);
+
+    // Select: the setup page; there the D-pad changes the rows
+    r.press (Btn::Select);
+    EXPECT (r.app->page() == Page::setup);
+    r.press (Btn::Right);                      // escala: menor -> menor harm.
+    EXPECT (r.app->params().scale == Scale::harmonicMinor);
+    r.press (Btn::Down);
+    r.press (Btn::Left);                       // tónica: D -> C#
+    EXPECT_EQ (r.app->params().root, 1);
+    for (int i = 0; i < 5; ++i)
+        r.press (Btn::Down);                   // graus
+    EXPECT_EQ (r.app->setupRow(), (int) SetupRow::arpDeg);
+    r.press (Btn::Right);
+    r.press (Btn::A);                          // II on
+    EXPECT (r.app->params().arpDeg[1]);
+    r.press (Btn::B);
+    EXPECT (r.app->page() == Page::nodes);
+}
+
+KTEST (ResonaApp, MenuHelpAndQuit)
+{
+    Rig r;
+    r.press (Btn::Start);
+    EXPECT (r.app->menuOpen());
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    r.press (Btn::A);                          // ajuda
+    EXPECT (! r.app->menuOpen());
+    EXPECT (r.app->helpOpen());
+    r.press (Btn::B);
+    EXPECT (! r.app->helpOpen());
+
+    r.press (Btn::Start);
+    for (int i = 0; i < 4; ++i)
+        r.press (Btn::Down);
+    EXPECT (! r.app->wantsQuit());
+    r.press (Btn::A);                          // sair
+    EXPECT (r.app->wantsQuit());
+
+    Rig q;
+    q.tracker.setButton (Btn::Select, true, PadTracker::Source::script);
+    q.tracker.setButton (Btn::Start, true, PadTracker::Source::script);
+    q.frames (30);
+    EXPECT (! q.app->wantsQuit());
+    q.frames (40);
+    EXPECT (q.app->wantsQuit());
+    EXPECT (! q.app->menuOpen());
+}
+
+KTEST (ResonaApp, StateReachesTheEngine)
+{
+    Rig r;
+    r.frames (30);
+    const uint32_t chords = r.engine->status().chords.load();
+    r.press (Btn::Select);
+    r.press (Btn::Right);                      // a new scale: the engine starts a new chord
+    r.frames (4);
+    EXPECT_EQ (r.engine->status().chords.load(), chords + 1);
+}
+
+KTEST (ResonaApp, ListensWhenThereIsAnInput)
+{
+    Rig r (true);
+    r.frames (20);
+    EXPECT (r.app->listening());
+    EXPECT_TEXT (r.app->listener().sourceName(), "Pretend USB microphone");
+    EXPECT (r.engine->status().inLevel.load() > 0.0f);
+}
+
+KTEST (ResonaApp, DrawsEveryPageAndOverlay)
+{
+    Rig r (true);
+    kerf::ui::Canvas c (kScreenW, kScreenH);
+    for (int n = 0; n < kNodes; ++n)
+    {
+        r.frames (1);
+        r.app->draw (c);
+        r.press (Btn::Down);
+    }
+    r.press (Btn::Select);
+    r.app->draw (c);
+    r.press (Btn::Start);
+    r.app->draw (c);
+    r.press (Btn::B);
+    r.tracker.command (kerf::ui::KeyCommand::help);
+    r.frames (1);
+    EXPECT (r.app->helpOpen());
+    r.app->draw (c);
+    EXPECT (c.pixelAt (8, 8) == kerf::ui::theme::bg);     // the help covers the screen
+    r.press (Btn::B);
+
+    // on the NÓS page the selected node has a ring
+    r.press (Btn::Select);
+    r.app->draw (c);
+    const auto pos = r.app->map().position (r.app->selected());
+    int ring = 0;
+    for (int y = 0; y < kScreenH; ++y)
+        for (int x = 0; x < kScreenW; ++x)
+            if (c.pixelAt (x, y) == kerf::ui::theme::brandHi)
+                ++ring;
+    EXPECT (ring > 40);
+    (void) pos;
+}
+
+// -------------------------------------------------------------------------------------- help
+
+KTEST (ResonaHelp, EveryLineFitsTheScreen)
+{
+    for (int i = 0; i < kResonaHelpPages; ++i)
+    {
+        const auto& page = resonaHelpPage (i);
+        EXPECT (kerf::ui::Canvas::textWidth (page.title, 2) <= kScreenW - 60);
+        EXPECT (kerf::ui::Canvas::glyphCount (page.note) <= kerf::ui::kHelpNoteChars);
+        for (int k = 0; k < page.rowCount; ++k)
+        {
+            EXPECT (kerf::ui::Canvas::glyphCount (page.rows[k].keys) <= kerf::ui::kHelpKeyChars);
+            EXPECT (kerf::ui::Canvas::glyphCount (page.rows[k].what) <= kerf::ui::kHelpWhatChars);
+        }
+        EXPECT (36 + page.rowCount * 27 <= kScreenH - 20);
+    }
+}
+
+KTEST (ResonaScript, KnowsTheNodesByName)
+{
+    Node n;
+    EXPECT (nodeFromName ("grao", n) && n == Node::grao);
+    EXPECT (nodeFromName ("grão", n) && n == Node::grao);
+    EXPECT (nodeFromName ("A", n) && n == Node::A);
+    EXPECT (! nodeFromName ("nada", n));
+}

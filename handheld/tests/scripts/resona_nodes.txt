@@ -1,0 +1,45 @@
+# Resona, the NÓS page: pick a node, move its XY pad with the left stick and its place on the map
+# with the right stick, put it back, change an engine and the arpeggio.
+# Run from the repository root:  resona_headless --script handheld/tests/scripts/resona_nodes.txt
+# The clock is fixed at 60 frames per second; a full stick moves a pad value 0.5 a second.
+
+expect page nodes
+expect node sala
+press down
+expect node vida
+press r1
+expect node A
+
+# brilho (X) 0.5 -> about 0.75 in half a second; nível (Y): up = more
+stick l 1 0 30
+expect param brightA 0.75 0.03
+stick l 0 1 30
+expect param lvlA 0.60 0.03
+
+# the right stick moves A on the map; X puts it back
+expect moved A no
+stick r -1 0 30
+expect moved A yes
+press x
+expect moved A no
+expect toast no seu lugar
+
+# A: the next engine (pad -> vocoder); Y: the arpeggio off and on
+press a
+expect param engA 1
+expect toast motor A: vocoder
+press y
+expect param arpOn 0
+press y
+expect param arpOn 1
+
+# the deriva node: its pad is the drift
+press l1
+press l1
+press l1
+press l1
+expect node deriva
+stick l 1 0 60
+expect param dvx 1
+frames 120
+print state

@@ -1,0 +1,29 @@
+# Resona with the pretend inputs (--fake-input): it opens the first (a USB microphone that sings a
+# tone), listens to it, and the DEFINIÇÕES page picks another input and other channels.
+
+frames 10
+expect listening yes
+expect input Pretend USB microphone
+wait 4
+expect sound yes
+
+press select
+press up
+press up
+expect row 12
+expect channels mix 1+2
+press right
+expect channels 1
+press up
+press right
+frames 30
+expect input Pretend silent receiver
+press right
+press right
+frames 30
+expect input Pretend broken input
+expect listening no
+press right
+frames 30
+expect input Pretend USB microphone
+expect listening yes

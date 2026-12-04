@@ -1,0 +1,124 @@
+#pragma once
+
+// Resona for handhelds: the interface. Two pages, as the web app has a stage and a drawer:
+//  - NÓS: the constellation. One node is selected (D-pad / L1 R1); the left stick moves its XY
+//    pad (its two parameters), the right stick moves the node on the map (distances are times).
+//  - DEFINIÇÕES: the harmony, the engines, the arpeggio and the input.
+// plus the Start menu and the controls help. Like Kerf's App it never touches SDL: it reads a Pad,
+// draws into a Canvas and talks to the engine through its lock-free state mailbox, so the same
+// code runs in the program, in resona_headless and in the tests.
+
+#include <filesystem>
+#include <functional>
+#include <string>
+
+#include "audio_input.h"
+#include "canvas.h"
+#include "input.h"
+#include "resona/listener.h"
+#include "resona/resona_engine.h"
+#include "resona/resona_settings.h"
+#include "resona/sample_fifo.h"
+
+namespace kerf::resona::app
+{
+    constexpr int kScreenW = 640;
+    constexpr int kScreenH = 480;
+
+    enum class Page { nodes, setup };
+
+    // The rows of the DEFINIÇÕES page.
+    enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, resetMap, count };
+    constexpr int kSetupRows = (int) SetupRow::count;
+
+    class ResonaApp
+    {
+    public:
+        // `stateFile` / `settingsFile`: where the sound and the settings are kept (empty = not saved:
+        // the tests). The engine has been prepared with `sound` already.
+        ResonaApp (ResonaEngine& engine, SampleFifo& fifo, Settings& settings, const SoundState& sound,
+                   std::filesystem::path stateFile, std::filesystem::path settingsFile);
+        ~ResonaApp();
+
+        // Gives the app the inputs it may listen to, and opens the one used last.
+        void setInputHub (kerf::ui::InputHub* hub);
+        void setLogger (std::function<void (const std::string&)> logger) { logger_ = std::move (logger); }
+
+        void update (const kerf::ui::Pad& pad, float dt);
+        void draw (kerf::ui::Canvas& c);
+
+        bool wantsQuit() const noexcept { return quit_; }
+
+        // For the host's frame rate (power save): something on screen moves by itself (the drift,
+        // a message), or an input is open (its sound must be read often enough).
+        bool animating() const noexcept;
+        bool listening() const noexcept { return listener_.present(); }
+
+        // Keeps the sound and the settings now (also done a moment after each change, and at the end).
+        void saveNow();
+
+        // ---- for scripts and tests
+        Page page() const noexcept { return page_; }
+        Node selected() const noexcept { return selected_; }
+        int setupRow() const noexcept { return setupRow_; }
+        bool menuOpen() const noexcept { return menuOpen_; }
+        bool helpOpen() const noexcept { return helpOpen_; }
+        const std::string& toast() const noexcept { return toast_; }
+        const Params& params() const noexcept { return sound_.p; }
+        const Constellation& map() const noexcept { return sound_.map; }
+        const Derived& derived() const noexcept { return derived_; }
+        const Listener& listener() const noexcept { return listener_; }
+        const ResonaEngine& engine() const noexcept { return engine_; }
+
+        // The order D-pad / L1 R1 go through.
+        static Node nodeAt (int index) noexcept;
+        static int indexOf (Node n) noexcept;
+
+    private:
+        void updateNodes (const kerf::ui::Pad& pad, float dt);
+        void updateSetup (const kerf::ui::Pad& pad);
+        void updateMenu (const kerf::ui::Pad& pad);
+        void updateHelp (const kerf::ui::Pad& pad);
+        void changeSetup (int row, int delta);
+        void pressSetup (int row);
+        void publish (bool force);
+        void soundChanged();
+        void say (std::string text, float seconds = 2.0f);
+
+        void drawHeader (kerf::ui::Canvas& c);
+        void drawMap (kerf::ui::Canvas& c);
+        void drawNodePanel (kerf::ui::Canvas& c);
+        void drawSetup (kerf::ui::Canvas& c);
+        void drawMenu (kerf::ui::Canvas& c);
+        void drawHelp (kerf::ui::Canvas& c);
+        void drawToast (kerf::ui::Canvas& c);
+        std::string setupValue (int row) const;
+
+        ResonaEngine& engine_;
+        Settings& settings_;
+        SoundState sound_;
+        Derived derived_;
+        EngineState sent_;
+        bool everSent_ = false;
+        std::filesystem::path stateFile_, settingsFile_;
+        Listener listener_;
+        std::function<void (const std::string&)> logger_;
+
+        Page page_ = Page::nodes;
+        Node selected_ = Node::sala;
+        int setupRow_ = 0;
+        int degreeCursor_ = 0;
+        bool menuOpen_ = false;
+        int menuRow_ = 0;
+        bool helpOpen_ = false;
+        int helpPage_ = 0;
+        bool usingKeyboard_ = false;
+        bool quit_ = false;
+        float quitHeld_ = 0.0f;
+
+        std::string toast_;
+        float toastLeft_ = 0.0f;
+        float saveIn_ = -1.0f;              // seconds until the sound is saved (< 0: nothing to save)
+        bool drifting_ = false;
+    };
+}

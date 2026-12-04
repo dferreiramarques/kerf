@@ -1,0 +1,824 @@
+#include "resona/resona_app.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "draw_util.h"
+#include "resona/resona_help.h"
+#include "resona/version.h"
+#include "theme.h"
+#include "utf8.h"
+
+namespace kerf::resona::app
+{
+    using kerf::ui::Btn;
+    using kerf::ui::Canvas;
+    using kerf::ui::Pad;
+    using kerf::ui::rgb;
+    using kerf::ui::withAlpha;
+    namespace theme = kerf::ui::theme;
+
+    namespace
+    {
+        // The order of the nodes for D-pad / L1 R1: along the sound, the input last.
+        constexpr Node kOrder[kNodes] = { Node::sala, Node::vida, Node::A, Node::B, Node::voz, Node::grao,
+                                          Node::espaco, Node::eco, Node::saida, Node::deriva, Node::entrada };
+
+        // The web app's edges (edgeList()).
+        constexpr Node kEdges[][2] = {
+            { Node::entrada, Node::sala }, { Node::sala, Node::vida }, { Node::sala, Node::grao }, { Node::sala, Node::voz },
+            { Node::vida, Node::A }, { Node::vida, Node::B }, { Node::A, Node::voz }, { Node::B, Node::voz },
+            { Node::voz, Node::espaco }, { Node::grao, Node::espaco }, { Node::espaco, Node::eco }, { Node::espaco, Node::saida },
+            { Node::eco, Node::saida }, { Node::deriva, Node::A }, { Node::deriva, Node::B },
+        };
+
+        constexpr const char* kMenu[] = { "continuar", "definições", "ajuda", "repor constelação", "sair" };
+        constexpr int kMenuItems = 5;
+
+        // the map on the NÓS page
+        constexpr int kMapX = 8, kMapY = 30, kMapW = 624, kMapH = 334;
+        constexpr int kPanelY = 368;
+
+        float deadzone (float v, float dz) noexcept
+        {
+            const float a = std::fabs (v);
+            if (a <= dz)
+                return 0.0f;
+            return std::copysign (std::min (1.0f, (a - dz) / (1.0f - dz)), v);
+        }
+
+        std::string pct (float v) { return std::to_string ((int) std::lround (v * 100.0f)) + "%"; }
+        std::string ms (float s) { return std::to_string ((int) std::lround (s * 1000.0f)) + " ms"; }
+
+        int mapX (float x) noexcept { return kMapX + 18 + (int) std::lround (x * (float) (kMapW - 36)); }
+        int mapY (float y) noexcept { return kMapY + 14 + (int) std::lround (y * (float) (kMapH - 28)); }
+
+        void fillCircle (Canvas& c, int cx, int cy, int r, uint32_t col)
+        {
+            for (int dy = -r; dy <= r; ++dy)
+            {
+                const int w = (int) std::floor (std::sqrt ((double) (r * r - dy * dy)));
+                c.hline (cx - w, cy + dy, 2 * w + 1, col);
+            }
+        }
+
+        void strokeCircle (Canvas& c, int cx, int cy, int r, uint32_t col)
+        {
+            int x = r, y = 0, err = 1 - r;
+            while (x >= y)
+            {
+                const int pts[8][2] = { { x, y }, { y, x }, { -y, x }, { -x, y }, { -x, -y }, { -y, -x }, { y, -x }, { x, -y } };
+                for (const auto& p : pts)
+                    c.plot (cx + p[0], cy + p[1], col);
+                ++y;
+                if (err < 0)
+                    err += 2 * y + 1;
+                else
+                {
+                    --x;
+                    err += 2 * (y - x) + 1;
+                }
+            }
+        }
+
+        const char* voicingName (Voicing v)
+        {
+            switch (v)
+            {
+                case Voicing::fifth: return "quintas";
+                case Voicing::triad: return "tríade";
+                case Voicing::octave: return "oitavas largas";
+                case Voicing::unison: return "uníssono";
+            }
+            return "?";
+        }
+
+        const char* engineLabel (EngineType t)
+        {
+            switch (t)
+            {
+                case EngineType::pad: return "pad";
+                case EngineType::vocoder: return "vocoder";
+                case EngineType::water: return "gotas";
+                case EngineType::noise: return "ruído";
+            }
+            return "?";
+        }
+
+        const char* patternName (ArpPattern p)
+        {
+            switch (p)
+            {
+                case ArpPattern::up: return "sobe";
+                case ArpPattern::down: return "desce";
+                case ArpPattern::updown: return "sobe e desce";
+                case ArpPattern::random: return "aleatório";
+            }
+            return "?";
+        }
+
+        const char* rowLabel (int row)
+        {
+            static const char* const labels[kSetupRows] = { "escala", "tónica", "vozes", "motor A", "motor B", "arpejo", "graus",
+                                                             "oitavas", "padrão", "volume arpejo", "entrada", "canais", "repor constelação" };
+            return labels[std::clamp (row, 0, kSetupRows - 1)];
+        }
+
+        constexpr const char* kRoman[7] = { "I", "II", "III", "IV", "V", "VI", "VII" };
+
+        template <typename E>
+        E cycle (E v, int delta, int count) noexcept
+        {
+            return (E) ((((int) v + delta) % count + count) % count);
+        }
+
+        // What a node shows: its name, its two pad values and what its place on the map means
+        // (the web app's pnode labels and formats).
+        struct NodeText
+        {
+            std::string title, x, y, pos;
+        };
+    }
+
+    // --------------------------------------------------------------------------- lifetime
+
+    ResonaApp::ResonaApp (ResonaEngine& engine, SampleFifo& fifo, Settings& settings, const SoundState& sound,
+                          std::filesystem::path stateFile, std::filesystem::path settingsFile)
+        : engine_ (engine), settings_ (settings), sound_ (sound),
+          stateFile_ (std::move (stateFile)), settingsFile_ (std::move (settingsFile)), listener_ (fifo)
+    {
+        derived_ = sound_.map.derive (sound_.p);
+    }
+
+    ResonaApp::~ResonaApp()
+    {
+        listener_.end();
+    }
+
+    void ResonaApp::setInputHub (kerf::ui::InputHub* hub)
+    {
+        listener_.attach (hub);
+        if (hub != nullptr)
+            listener_.begin (settings_.input, settings_.channels, engine_.sampleRate());
+        publish (true);
+    }
+
+    Node ResonaApp::nodeAt (int index) noexcept { return kOrder[((index % kNodes) + kNodes) % kNodes]; }
+
+    int ResonaApp::indexOf (Node n) noexcept
+    {
+        for (int i = 0; i < kNodes; ++i)
+            if (kOrder[i] == n)
+                return i;
+        return 0;
+    }
+
+    bool ResonaApp::animating() const noexcept
+    {
+        return drifting_ || toastLeft_ > 0.0f || quitHeld_ > 0.0f;
+    }
+
+    void ResonaApp::say (std::string text, float seconds)
+    {
+        toast_ = std::move (text);
+        toastLeft_ = seconds;
+    }
+
+    void ResonaApp::soundChanged()
+    {
+        saveIn_ = 1.0f;
+    }
+
+    void ResonaApp::saveNow()
+    {
+        if (! stateFile_.empty())
+            sound_.save (stateFile_);
+        if (! settingsFile_.empty())
+        {
+            if (listener_.available())
+            {
+                const std::string id = listener_.sourceId();
+                if (! id.empty())
+                    settings_.input = id;
+                settings_.channels = listener_.chosenChannels();
+            }
+            settings_.save (settingsFile_);
+        }
+        saveIn_ = -1.0f;
+    }
+
+    // The newest P and D go to the audio thread when they differ from what it has.
+    void ResonaApp::publish (bool force)
+    {
+        derived_ = sound_.map.derive (sound_.p);
+        EngineState s;
+        s.p = sound_.p;
+        s.d = derived_;
+        s.inputPresent = listener_.present();
+        if (force || ! everSent_ || std::memcmp (&s, &sent_, sizeof s) != 0)
+        {
+            engine_.setState (s);
+            sent_ = s;
+            everSent_ = true;
+        }
+    }
+
+    // ------------------------------------------------------------------------------ update
+
+    void ResonaApp::update (const Pad& pad, float dt)
+    {
+        usingKeyboard_ = pad.usingKeyboard;
+        if (pad.quit)
+            quit_ = true;
+
+        // Select + Start held for a second quits, from anywhere (as in Kerf).
+        if (pad.down[(int) Btn::Select] && pad.down[(int) Btn::Start])
+        {
+            quitHeld_ += dt;
+            if (quitHeld_ >= 1.0f)
+                quit_ = true;
+        }
+        else
+        {
+            quitHeld_ = 0.0f;
+        }
+
+        for (auto cmd : pad.commands)
+            if (cmd == kerf::ui::KeyCommand::help)
+            {
+                helpOpen_ = ! helpOpen_;
+                menuOpen_ = false;
+            }
+
+        const bool chord = pad.down[(int) Btn::Select] && pad.down[(int) Btn::Start];
+
+        if (helpOpen_)
+            updateHelp (pad);
+        else if (menuOpen_)
+            updateMenu (pad);
+        else if (! chord && pad.released[(int) Btn::Start] && ! pad.down[(int) Btn::Select] && pad.held[(int) Btn::Start] < 0.6f)
+        {
+            menuOpen_ = true;
+            menuRow_ = 0;
+        }
+        else if (! chord && pad.released[(int) Btn::Select] && ! pad.down[(int) Btn::Start] && pad.held[(int) Btn::Select] < 0.6f)
+            page_ = page_ == Page::nodes ? Page::setup : Page::nodes;
+        else if (page_ == Page::nodes)
+            updateNodes (pad, dt);
+        else
+            updateSetup (pad);
+
+        // The drift moves the ghost; the map's D follows it, as the web app's frame loop does.
+        sound_.map.step (sound_.p, dt);
+        const auto live = sound_.map.derivaLive(), home = sound_.map.position (Node::deriva);
+        drifting_ = derivaVec (sound_.p).m > 0.0f || std::hypot (live[0] - home[0], live[1] - home[1]) > 0.002f;
+
+        listener_.update (dt);
+        publish (false);
+
+        if (toastLeft_ > 0.0f)
+        {
+            toastLeft_ -= dt;
+            if (toastLeft_ <= 0.0f)
+                toast_.clear();
+        }
+        if (saveIn_ >= 0.0f)
+        {
+            saveIn_ -= dt;
+            if (saveIn_ < 0.0f)
+                saveNow();
+        }
+    }
+
+    void ResonaApp::updateNodes (const Pad& pad, float dt)
+    {
+        int index = indexOf (selected_);
+        if (pad.repeated[(int) Btn::Up] || pad.repeated[(int) Btn::L1])
+            selected_ = nodeAt (index - 1);
+        if (pad.repeated[(int) Btn::Down] || pad.repeated[(int) Btn::R1])
+            selected_ = nodeAt (index + 1);
+
+        float mod = 1.0f;
+        if (pad.down[(int) Btn::L2]) mod *= 0.2f;
+        if (pad.down[(int) Btn::R2]) mod *= 3.0f;
+        const float dz = settings_.deadzone;
+        const float lx = deadzone (pad.lx, dz), ly = deadzone (pad.ly, dz);
+        const float rx = deadzone (pad.rx, dz), ry = deadzone (pad.ry, dz);
+
+        // left stick: the XY pad (up = more)
+        if (lx != 0.0f || ly != 0.0f)
+        {
+            auto xy = nodeParams (sound_.p, selected_);
+            const float rate = settings_.stickSpeed * mod * dt;
+            *xy[0] = std::clamp (*xy[0] + lx * rate, 0.0f, 1.0f);
+            *xy[1] = std::clamp (*xy[1] - ly * rate, 0.0f, 1.0f);
+            soundChanged();
+        }
+
+        // right stick: the node on the map
+        if (rx != 0.0f || ry != 0.0f)
+        {
+            const auto p = sound_.map.position (selected_);
+            const float rate = 0.3f * mod * dt;
+            sound_.map.setPosition (selected_, p[0] + rx * rate, p[1] + ry * rate);
+            soundChanged();
+        }
+
+        if (pad.pressed[(int) Btn::A])
+        {
+            Params& p = sound_.p;
+            if (selected_ == Node::A || selected_ == Node::B)
+            {
+                EngineType& t = selected_ == Node::A ? p.engA : p.engB;
+                t = cycle (t, 1, kEngineTypes);
+                say (std::string (selected_ == Node::A ? "motor A: " : "motor B: ") + engineLabel (t));
+                soundChanged();
+            }
+            else if (selected_ == Node::entrada)
+            {
+                p.inOn = ! p.inOn;
+                say (p.inOn ? "entrada ligada" : "entrada desligada");
+                soundChanged();
+            }
+        }
+        if (pad.pressed[(int) Btn::X])
+        {
+            sound_.map.resetPosition (selected_);
+            say (std::string (nodeInfo (selected_).id) + " no seu lugar");
+            soundChanged();
+        }
+        if (pad.pressed[(int) Btn::Y])
+        {
+            sound_.p.arpOn = ! sound_.p.arpOn;
+            say (sound_.p.arpOn ? "arpejo ligado" : "arpejo desligado");
+            soundChanged();
+        }
+    }
+
+    void ResonaApp::updateSetup (const Pad& pad)
+    {
+        if (pad.repeated[(int) Btn::Up])
+            setupRow_ = (setupRow_ + kSetupRows - 1) % kSetupRows;
+        if (pad.repeated[(int) Btn::Down])
+            setupRow_ = (setupRow_ + 1) % kSetupRows;
+        if (pad.repeated[(int) Btn::Left])
+            changeSetup (setupRow_, -1);
+        if (pad.repeated[(int) Btn::Right])
+            changeSetup (setupRow_, 1);
+        if (pad.pressed[(int) Btn::L1])
+            listener_.chooseSource (-1);
+        if (pad.pressed[(int) Btn::R1])
+            listener_.chooseSource (1);
+        if (pad.pressed[(int) Btn::A])
+            pressSetup (setupRow_);
+        if (pad.pressed[(int) Btn::B])
+            page_ = Page::nodes;
+        if (pad.pressed[(int) Btn::Y])
+        {
+            sound_.p.arpOn = ! sound_.p.arpOn;
+            soundChanged();
+        }
+    }
+
+    void ResonaApp::changeSetup (int row, int delta)
+    {
+        Params& p = sound_.p;
+        switch ((SetupRow) row)
+        {
+            case SetupRow::scale: p.scale = cycle (p.scale, delta, kScales); break;
+            case SetupRow::root: p.root = ((p.root + delta) % 12 + 12) % 12; break;
+            case SetupRow::voicing: p.voicing = cycle (p.voicing, delta, kVoicings); break;
+            case SetupRow::engA: p.engA = cycle (p.engA, delta, kEngineTypes); break;
+            case SetupRow::engB: p.engB = cycle (p.engB, delta, kEngineTypes); break;
+            case SetupRow::arpOn: p.arpOn = ! p.arpOn; break;
+            case SetupRow::arpDeg: degreeCursor_ = std::clamp (degreeCursor_ + delta, 0, 6); return;
+            case SetupRow::arpOct: p.arpOct = std::clamp (p.arpOct + delta, 1, 3); break;
+            case SetupRow::arpPat: p.arpPat = cycle (p.arpPat, delta, kArpPatterns); break;
+            case SetupRow::arpVol: p.arpVol = std::clamp (std::round ((p.arpVol + 0.05f * (float) delta) * 20.0f) / 20.0f, 0.0f, 1.0f); break;
+            case SetupRow::input: listener_.chooseSource (delta); return;
+            case SetupRow::channels: listener_.chooseChannels (delta); soundChanged(); return;
+            case SetupRow::resetMap:
+            case SetupRow::count: return;
+        }
+        soundChanged();
+    }
+
+    void ResonaApp::pressSetup (int row)
+    {
+        Params& p = sound_.p;
+        switch ((SetupRow) row)
+        {
+            case SetupRow::arpOn: p.arpOn = ! p.arpOn; break;
+            case SetupRow::arpDeg:
+            {
+                auto deg = p.arpDeg;
+                deg[(size_t) degreeCursor_] = ! deg[(size_t) degreeCursor_];
+                if (std::none_of (deg.begin(), deg.end(), [] (bool x) { return x; }))
+                {
+                    say ("o arpejo precisa de um grau");
+                    return;
+                }
+                p.arpDeg = deg;
+                break;
+            }
+            case SetupRow::input: listener_.reopen(); return;
+            case SetupRow::resetMap:
+                sound_.map.resetLayout();
+                say ("constelação reposta");
+                break;
+            default:
+                changeSetup (row, 1);
+                return;
+        }
+        soundChanged();
+    }
+
+    void ResonaApp::updateMenu (const Pad& pad)
+    {
+        if (pad.repeated[(int) Btn::Up])
+            menuRow_ = (menuRow_ + kMenuItems - 1) % kMenuItems;
+        if (pad.repeated[(int) Btn::Down])
+            menuRow_ = (menuRow_ + 1) % kMenuItems;
+        if (pad.pressed[(int) Btn::B] || (pad.released[(int) Btn::Start] && ! pad.down[(int) Btn::Select]))
+        {
+            menuOpen_ = false;
+            return;
+        }
+        if (pad.pressed[(int) Btn::A])
+        {
+            menuOpen_ = false;
+            switch (menuRow_)
+            {
+                case 1: page_ = Page::setup; break;
+                case 2: helpOpen_ = true; helpPage_ = usingKeyboard_ ? 1 : 0; break;
+                case 3: sound_.map.resetLayout(); say ("constelação reposta"); soundChanged(); break;
+                case 4: quit_ = true; break;
+                default: break;
+            }
+        }
+    }
+
+    void ResonaApp::updateHelp (const Pad& pad)
+    {
+        if (pad.repeated[(int) Btn::Left] || pad.repeated[(int) Btn::Right])
+            helpPage_ = 1 - helpPage_;
+        if (pad.pressed[(int) Btn::B] || pad.pressed[(int) Btn::A] || (pad.released[(int) Btn::Start] && ! pad.down[(int) Btn::Select]))
+            helpOpen_ = false;
+    }
+
+    // ------------------------------------------------------------------------------- draw
+
+    void ResonaApp::draw (Canvas& c)
+    {
+        c.clear (theme::bg);
+        drawHeader (c);
+        if (page_ == Page::nodes)
+        {
+            drawMap (c);
+            drawNodePanel (c);
+        }
+        else
+        {
+            drawSetup (c);
+        }
+        drawToast (c);
+        if (menuOpen_)
+            drawMenu (c);
+        if (helpOpen_)
+            drawHelp (c);
+        if (quitHeld_ > 0.0f)
+        {
+            const int w = (int) std::lround (std::min (1.0f, quitHeld_) * 200.0f);
+            kerf::ui::drawPanel (c, 210, 220, 220, 40, theme::panelHi, theme::danger);
+            c.drawText (222, 228, "a sair...", theme::text, 1);
+            c.fillRect (220, 244, w, 8, theme::danger);
+        }
+    }
+
+    void ResonaApp::drawHeader (Canvas& c)
+    {
+        c.fillRect (0, 0, kScreenW, 26, theme::panel);
+        c.hline (0, 26, kScreenW, theme::border);
+        c.drawText (8, 9, "RESONA", theme::brandHi, 1);
+
+        const auto& st = engine_.status();
+        const int rootPc = ((st.chordRootMidi.load (std::memory_order_relaxed) % 12) + 12) % 12;
+        char label[16];
+        chordLabel (sound_.p.scale, st.chordDegree.load (std::memory_order_relaxed), label, sizeof label);
+        int x = c.drawText (66, 5, noteName (rootPc), theme::text, 2) + 10;
+        const bool follows = st.followsRoom.load (std::memory_order_relaxed);
+        std::string sub = std::string ("grau ") + label + " \xC2\xB7 " + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
+                          + " \xC2\xB7 " + (follows ? "segue a sala" : "vida própria");
+        c.drawText (x, 9, sub, theme::textDim, 1);
+
+        kerf::ui::drawPill (c, 482, 5, 34, 16, "NÓS", page_ == Page::nodes);
+        kerf::ui::drawPill (c, 520, 5, 90, 16, "DEFINIÇÕES", page_ == Page::setup);
+        c.drawText (616, 9, usingKeyboard_ ? "3" : "", theme::textFaint, 1);
+    }
+
+    void ResonaApp::drawMap (Canvas& c)
+    {
+        c.fillRect (kMapX, kMapY, kMapW, kMapH, rgb (16, 17, 29));
+        c.strokeRect (kMapX, kMapY, kMapW, kMapH, theme::border);
+
+        // the character's corners (the drift takes the sound towards one of them)
+        c.drawText (kMapX + 4, kMapY + 4, "pcm", theme::textFaint, 1);
+        c.drawText (kMapX + kMapW - 4 - Canvas::textWidth ("fm", 1), kMapY + 4, "fm", theme::textFaint, 1);
+        c.drawText (kMapX + 4, kMapY + kMapH - 12, "grão", theme::textFaint, 1);
+        c.drawText (kMapX + kMapW - 4 - Canvas::textWidth ("ruído", 1), kMapY + kMapH - 12, "ruído", theme::textFaint, 1);
+
+        const Constellation& m = sound_.map;
+        for (const auto& e : kEdges)
+        {
+            const auto a = m.position (e[0]), b = m.position (e[1]);
+            const bool lit = e[0] == selected_ || e[1] == selected_;
+            c.line (mapX (a[0]), mapY (a[1]), mapX (b[0]), mapY (b[1]), lit ? theme::waveDim : theme::border);
+        }
+
+        for (int i = 0; i < kNodes; ++i)
+        {
+            const Node n = (Node) i;
+            const auto p = m.position (n);
+            const int x = mapX (p[0]), y = mapY (p[1]);
+            const bool sel = n == selected_;
+            const bool off = n == Node::entrada && ! sound_.p.inOn;
+            uint32_t fill = n == Node::entrada ? theme::ok : (n == Node::deriva ? theme::startCol : theme::brand);
+            if (off)
+                fill = theme::textFaint;
+            if (sel)
+            {
+                strokeCircle (c, x, y, 11, theme::brandHi);
+                strokeCircle (c, x, y, 12, theme::brandHi);
+            }
+            fillCircle (c, x, y, 6, fill);
+            std::string name = nodeInfo (n).id;
+            if (n == Node::A || n == Node::B)
+                name += std::string (" \xC2\xB7 ") + engineLabel (n == Node::A ? sound_.p.engA : sound_.p.engB);
+            const int tw = Canvas::textWidth (name, 1);
+            const int tx = std::clamp (x - tw / 2, kMapX + 2, kMapX + kMapW - tw - 2);
+            const int ty = y + 10 + 4 <= kMapY + kMapH - 10 ? y + 12 : y - 22;
+            c.drawText (tx, ty, name, sel ? theme::text : theme::textDim, 1);
+        }
+
+        // the drift's ghost (over the nodes: it may pass right over one)
+        if (drifting_)
+        {
+            const auto home = m.position (Node::deriva), live = m.derivaLive();
+            const int gx = mapX (live[0]), gy = mapY (live[1]);
+            c.line (mapX (home[0]), mapY (home[1]), gx, gy, withAlpha (theme::startCol, 110));
+            strokeCircle (c, gx, gy, 7, theme::startCol);
+            fillCircle (c, gx, gy, 3, theme::startCol);
+        }
+    }
+
+    void ResonaApp::drawNodePanel (Canvas& c)
+    {
+        const Params& p = sound_.p;
+        const Derived& d = derived_;
+        const Node n = selected_;
+        NodeText t;
+        auto xy = nodeParams (const_cast<Params&> (p), n);
+        const float vx = *xy[0], vy = *xy[1];
+
+        switch (n)
+        {
+            case Node::sala: t = { "sala", "seguir " + pct (vx), "respirar " + pct (vy), "centro da escuta" }; break;
+            case Node::vida:
+            {
+                static const char* const sp[4] = { "lento", "médio", "rápido", "veloz" };
+                t = { "vida", std::string ("velocidade ") + sp[std::min (3, (int) std::floor (vx * 4.0f))], "arpejo " + pct (vy),
+                      "pulso " + ms (beatUnit (p.speed)) };
+                break;
+            }
+            case Node::A: t = { std::string ("A \xC2\xB7 ") + engineLabel (p.engA), "brilho " + pct (vx), "nível " + pct (vy),
+                                std::to_string (d.stepsA) + " pulsos \xC2\xB7 " + ms (d.beatA) }; break;
+            case Node::B: t = { std::string ("B \xC2\xB7 ") + engineLabel (p.engB), "brilho " + pct (vx), "nível " + pct (vy),
+                                std::to_string (d.stepsB) + " pulsos \xC2\xB7 " + ms (d.beatB) }; break;
+            case Node::voz: t = { "voz", "vocoder " + pct (vx), "drone " + pct (vy), "articulação " + pct ((d.vocLP - 5.0f) / 40.0f) }; break;
+            case Node::grao:
+            {
+                char mem[32];
+                std::snprintf (mem, sizeof mem, "memória %.1f s", d.grainBack);
+                t = { "grão", "tamanho " + ms (sizeSec (vx)), "textura " + pct (vy), mem };
+                break;
+            }
+            case Node::espaco: t = { "espaço", "chorus " + pct (vx), "reverb " + pct (vy), "pré-delay " + ms (d.predelay) }; break;
+            case Node::eco: t = { "eco", "tempo \xC3\x97" + std::to_string (delaySteps (vx)) + " pulso", "mix " + pct (vy), ms (d.delay) }; break;
+            case Node::saida: t = { "saída", "cru-síntese " + pct (vx), "volume " + pct (vy), "" }; break;
+            case Node::deriva:
+            {
+                const DerivaVec v = derivaVec (p);
+                static const char* const dir[8] = { "E", "NE", "N", "NO", "O", "SO", "S", "SE" };
+                std::string where = "parada";
+                if (v.m > 0.0f)
+                {
+                    const float a = std::atan2 (-v.dy, v.dx);
+                    where = dir[((int) std::lround (a / (kPi / 4.0f)) + 8) % 8];
+                }
+                std::string chars;
+                const std::pair<const char*, float> cs[4] = { { "pcm", d.charPcm }, { "fm", d.charFm }, { "grão", d.charGrain }, { "ruído", d.charNoise } };
+                std::pair<const char*, float> sorted[4] = { cs[0], cs[1], cs[2], cs[3] };
+                std::sort (std::begin (sorted), std::end (sorted), [] (const auto& a, const auto& b) { return a.second > b.second; });
+                for (const auto& s : sorted)
+                    if (s.second > 0.05f)
+                        chars += (chars.empty() ? "" : " \xC2\xB7 ") + std::string (s.first) + " " + pct (s.second);
+                t = { "deriva", "direção " + where, "velocidade " + pct (v.m), chars.empty() ? "limpo" : chars };
+                break;
+            }
+            case Node::entrada:
+            {
+                const int pan = (int) std::lround ((vx * 2.0f - 1.0f) * 100.0f);
+                const std::string ps = pan == 0 ? "C" : (pan < 0 ? "E" + std::to_string (-pan) : "D" + std::to_string (pan));
+                const float g = std::pow (vy * 2.0f, 2.0f);
+                char gs[24];
+                if (g < 0.001f)
+                    std::snprintf (gs, sizeof gs, "-inf dB");
+                else
+                    std::snprintf (gs, sizeof gs, "%s%.0f dB", g >= 1.0f ? "+" : "", 20.0 * std::log10 (g));
+                t = { "entrada", "pan " + ps, std::string ("ganho ") + gs, p.inOn ? "envio " + pct (d.send) : "desligada" };
+                break;
+            }
+        }
+
+        const int y0 = kPanelY;
+        kerf::ui::drawPanel (c, 0, y0, kScreenW, kScreenH - y0, theme::panel, theme::border);
+
+        // the XY pad
+        const int px = 10, py = y0 + 8, ps = 92;
+        c.fillRect (px, py, ps, ps, theme::bg);
+        c.strokeRect (px, py, ps, ps, theme::border);
+        c.hline (px + 1, py + ps / 2, ps - 2, theme::panelHi);
+        c.vline (px + ps / 2, py + 1, ps - 2, theme::panelHi);
+        const int dx = px + 2 + (int) std::lround (vx * (float) (ps - 5)), dy = py + 2 + (int) std::lround ((1.0f - vy) * (float) (ps - 5));
+        if (n == Node::deriva)
+            c.line (px + ps / 2, py + ps / 2, dx, dy, theme::startCol);
+        fillCircle (c, dx, dy, 3, theme::startCol);
+
+        const int tx = px + ps + 14;
+        c.drawText (tx, y0 + 8, t.title, theme::text, 2);
+        c.drawText (tx, y0 + 32, "X  " + t.x, theme::startCol, 1);
+        c.drawText (tx, y0 + 46, "Y  " + t.y, theme::startCol, 1);
+        if (! t.pos.empty())
+            c.drawText (tx, y0 + 62, t.pos, theme::endCol, 1);
+
+        // the input and the output, on the right
+        const auto& st = engine_.status();
+        const int rx = 452;
+        std::string in = listener_.present() ? listener_.sourceName() : "a semente";
+        in = kerf::ui::elide (in, 16);
+        c.drawText (rx, y0 + 10, "ouve: " + in, sound_.p.inOn ? theme::textDim : theme::textFaint, 1);
+        auto meter = [&] (int y, const char* name, float v, uint32_t col) {
+            c.drawText (rx, y, name, theme::textFaint, 1);
+            const int segs = std::clamp ((int) std::lround (std::sqrt (std::clamp (v, 0.0f, 1.0f)) * 12.0f), 0, 12);
+            for (int s = 0; s < 12; ++s)
+                c.fillRect (rx + 32 + s * 11, y, 9, 8, s < segs ? col : theme::panelHi);
+        };
+        meter (y0 + 26, "in", st.inLevel.load (std::memory_order_relaxed), theme::ok);
+        meter (y0 + 40, "out", st.outPeak.load (std::memory_order_relaxed), theme::brandHi);
+        c.drawText (rx, y0 + 56, std::string ("arpejo ") + (p.arpOn ? "ligado" : "desligado"), p.arpOn ? theme::textDim : theme::textFaint, 1);
+
+        const char* hint = usingKeyboard_
+            ? "ZXCV: XY  NM,.: mover  Espaço: ação  1: repor  2: arpejo  F1"
+            : "L: XY  R: mover  A: ação  X: repor  Y: arpejo  START: menu";
+        c.drawText (tx, kScreenH - 14, hint, theme::textFaint, 1);
+    }
+
+    std::string ResonaApp::setupValue (int row) const
+    {
+        const Params& p = sound_.p;
+        switch ((SetupRow) row)
+        {
+            case SetupRow::scale: return scaleName (p.scale);
+            case SetupRow::root: return noteName (p.root);
+            case SetupRow::voicing: return voicingName (p.voicing);
+            case SetupRow::engA: return engineLabel (p.engA);
+            case SetupRow::engB: return engineLabel (p.engB);
+            case SetupRow::arpOn: return p.arpOn ? "ligado" : "desligado";
+            case SetupRow::arpDeg: return {};
+            case SetupRow::arpOct: return std::to_string (p.arpOct);
+            case SetupRow::arpPat: return patternName (p.arpPat);
+            case SetupRow::arpVol: return pct (p.arpVol);
+            case SetupRow::input:
+            {
+                if (! listener_.available())
+                    return "nenhuma";
+                const std::string name = listener_.sourceName();
+                return name.empty() ? std::string ("nenhuma") : name;
+            }
+            case SetupRow::channels:
+            {
+                const std::string l = listener_.channelsLabel();
+                return l.empty() ? std::string ("-") : l;
+            }
+            case SetupRow::resetMap: return "A";
+            case SetupRow::count: break;
+        }
+        return {};
+    }
+
+    void ResonaApp::drawSetup (Canvas& c)
+    {
+        const int rowH = 25, y0 = 34;
+        for (int r = 0; r < kSetupRows; ++r)
+        {
+            const int y = y0 + r * rowH;
+            const bool sel = r == setupRow_;
+            if (sel)
+                c.fillRect (4, y - 3, kScreenW - 8, rowH - 2, theme::panelHi);
+            c.drawText (14, y, rowLabel (r), sel ? theme::text : theme::textDim, 2);
+
+            if (r == (int) SetupRow::arpDeg)
+            {
+                for (int k = 0; k < 7; ++k)
+                {
+                    const int bx = 330 + k * 42;
+                    const bool on = sound_.p.arpDeg[(size_t) k];
+                    c.fillRect (bx, y - 2, 38, 19, on ? theme::brand : theme::bg);
+                    c.strokeRect (bx, y - 2, 38, 19, sel && k == degreeCursor_ ? theme::startCol : theme::border);
+                    const int w = Canvas::textWidth (kRoman[k], 1);
+                    c.drawText (bx + (38 - w) / 2, y + 4, kRoman[k], on ? rgb (255, 255, 255) : theme::textDim, 1);
+                }
+                continue;
+            }
+
+            std::string v = setupValue (r);
+            v = kerf::ui::elide (v, 18);
+            const int vw = Canvas::textWidth (v, 2);
+            const int vx = 600 - vw;
+            c.drawText (vx, y, v, sel ? theme::text : theme::textDim, 2);
+            if (sel && r != (int) SetupRow::resetMap)
+            {
+                kerf::ui::arrowLeft (c, vx - 14, y + 3, theme::brandHi);
+                kerf::ui::arrowRight (c, 610, y + 3, theme::brandHi);
+            }
+        }
+
+        const int yb = y0 + kSetupRows * rowH + 4;
+        c.hline (0, yb, kScreenW, theme::border);
+        c.drawText (14, yb + 8, listener_.available() ? listener_.statusText() : "Sem entradas de áudio: Resona ouve a sua semente.",
+                    theme::textDim, 1);
+        c.drawText (14, yb + 24,
+                    usingKeyboard_ ? "Setas: linha / mudar   Espaço: ligar   Q/R: entrada   Esc: voltar   Tab: menu"
+                                   : "D-PAD: linha / mudar   A: ligar   L1/R1: entrada   B: voltar   START: menu",
+                    theme::textFaint, 1);
+        char ver[48];
+        std::snprintf (ver, sizeof ver, "Resona %s", kResonaVersion);
+        c.drawText (kScreenW - 8 - Canvas::textWidth (ver, 1), kScreenH - 14, ver, theme::textFaint, 1);
+    }
+
+    void ResonaApp::drawToast (Canvas& c)
+    {
+        if (toast_.empty())
+            return;
+        const int w = Canvas::textWidth (toast_, 1) + 24;
+        const int x = (kScreenW - w) / 2, y = 40;
+        kerf::ui::drawPanel (c, x, y, w, 22, theme::panelHi, theme::brand);
+        c.drawText (x + 12, y + 7, toast_, theme::text, 1);
+    }
+
+    void ResonaApp::drawMenu (Canvas& c)
+    {
+        const int w = 300, h = 40 + kMenuItems * 30, x = (kScreenW - w) / 2, y = (kScreenH - h) / 2;
+        c.fillRect (0, 0, kScreenW, kScreenH, withAlpha (theme::bg, 170));
+        kerf::ui::drawPanel (c, x, y, w, h, theme::panel, theme::brand);
+        char title[48];
+        std::snprintf (title, sizeof title, "RESONA %s", kResonaVersion);
+        c.drawText (x + 14, y + 12, title, theme::brandHi, 1);
+        for (int i = 0; i < kMenuItems; ++i)
+        {
+            const int ry = y + 34 + i * 30;
+            if (i == menuRow_)
+                c.fillRect (x + 6, ry - 4, w - 12, 26, theme::panelHi);
+            c.drawText (x + 18, ry, kMenu[i], i == menuRow_ ? theme::text : theme::textDim, 2);
+        }
+    }
+
+    void ResonaApp::drawHelp (Canvas& c)
+    {
+        const auto& page = resonaHelpPage (helpPage_);
+        c.fillRect (0, 0, kScreenW, kScreenH, theme::bg);
+        c.drawText (12, 8, page.title, theme::brandHi, 2);
+        char pg[16];
+        std::snprintf (pg, sizeof pg, "%d/%d", helpPage_ + 1, kResonaHelpPages);
+        c.drawText (kScreenW - 12 - Canvas::textWidth (pg, 1), 12, pg, theme::textFaint, 1);
+        for (int i = 0; i < page.rowCount; ++i)
+        {
+            const auto& row = page.rows[i];
+            uint32_t col = theme::text;
+            switch (row.tone)
+            {
+                case kerf::ui::HelpTone::start: col = theme::startCol; break;
+                case kerf::ui::HelpTone::end: col = theme::endCol; break;
+                case kerf::ui::HelpTone::dim: col = theme::textDim; break;
+                case kerf::ui::HelpTone::page: col = theme::brandHi; break;
+                case kerf::ui::HelpTone::normal: break;
+            }
+            const int y = 36 + i * 27;
+            c.drawText (8, y, row.keys, col, 2);
+            c.drawText (8 + 16 * (kerf::ui::kHelpKeyChars + 1), y, row.what, row.tone == kerf::ui::HelpTone::dim ? theme::textDim : theme::text, 2);
+        }
+        c.drawText (8, kScreenH - 14, page.note, theme::textDim, 1);
+    }
+}

@@ -69,6 +69,23 @@ add_executable(kerf_headless src/main_headless.cpp)
 target_link_libraries(kerf_headless PRIVATE kerf_ui)
 target_compile_options(kerf_headless PRIVATE ${KERF_WARNINGS})
 
+# ------------------------------------------------------------------ Resona (a program of its own)
+#
+# Resona's interface (src/resona/) on top of its DSP (core/src/resona, library resona_core) and of
+# Kerf's canvas, pad input and audio inputs. See PLAN-RESONA.md and RESONA.md.
+
+add_library(resona_ui STATIC
+    src/resona/listener.cpp
+    src/resona/resona_app.cpp
+    src/resona/resona_script.cpp
+    src/resona/resona_settings.cpp)
+target_link_libraries(resona_ui PUBLIC kerf_ui resona_core)
+target_compile_options(resona_ui PRIVATE ${KERF_WARNINGS})
+
+add_executable(resona_headless src/resona/resona_headless.cpp)
+target_link_libraries(resona_headless PRIVATE resona_ui)
+target_compile_options(resona_headless PRIVATE ${KERF_WARNINGS})
+
 # ---------------------------------------------------------------------------------------- SDL2
 
 set(KERF_SDL2_TARGET "")
@@ -151,6 +168,25 @@ if(KERF_BUILD_HOST AND KERF_SDL2_TARGET)
     add_custom_command(TARGET kerf POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_CURRENT_SOURCE_DIR}/samples" "$<TARGET_FILE_DIR:kerf>/samples")
+endif()
+
+# ------------------------------------------------------------------------- the program ("resona")
+
+if(KERF_BUILD_HOST AND KERF_SDL2_TARGET)
+    add_executable(resona WIN32
+        src/resona/main_resona.cpp
+        src/usb_audio_input.cpp)
+    target_link_libraries(resona PRIVATE kerf_sdl_input resona_ui)
+    target_compile_options(resona PRIVATE ${KERF_WARNINGS})
+
+    if(WIN32)
+        target_link_libraries(resona PRIVATE winmm shell32)
+        if(MSVC)
+            target_link_options(resona PRIVATE /ENTRY:mainCRTStartup)
+        endif()
+    endif()
+
+    kerf_copy_sdl_dll(resona)
 endif()
 
 # ----------------------------------------------------------------------------------------- tests
@@ -311,6 +347,22 @@ if(KERF_BUILD_TESTS)
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/run_in_empty_folder.cmake"
             WORKING_DIRECTORY "${KERF_REPO_ROOT}")
     endforeach()
+
+    # Resona: its settings and state files, the FIFO, the input it listens to, the app's controls,
+    # the help, and end-to-end scripts (resona_headless).
+    add_executable(resona_ui_tests tests/test_resona_ui.cpp)
+    target_link_libraries(resona_ui_tests PRIVATE resona_ui kerf_test_main)
+    target_compile_options(resona_ui_tests PRIVATE ${KERF_WARNINGS})
+    add_test(NAME resona_ui_tests COMMAND resona_ui_tests)
+
+    foreach(_script resona_nodes resona_setup_and_menu resona_seed_without_input)
+        add_test(NAME script_${_script}
+            COMMAND resona_headless --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/${_script}.txt"
+            WORKING_DIRECTORY "${KERF_REPO_ROOT}")
+    endforeach()
+    add_test(NAME script_resona_listens_to_an_input
+        COMMAND resona_headless --fake-input --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/resona_listens_to_an_input.txt"
+        WORKING_DIRECTORY "${KERF_REPO_ROOT}")
 
     add_test(NAME script_project_off
         COMMAND ${CMAKE_COMMAND}
