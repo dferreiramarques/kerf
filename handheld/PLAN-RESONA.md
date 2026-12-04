@@ -108,8 +108,37 @@ The keyboard is Kerf's own mapping (`sdl_input`), so both programs feel the same
 
 ## Device checklist (phase 6, for David)
 
-Filled in at phase 6: install, start with and without a USB mic, CPU % from `resona-log.txt`
-diagnostics, underruns, battery over 15 minutes, stick feel, every node audible.
+On the RG35XX H with muOS, from `dist/Resona-handheld-0.1.0-portmaster-aarch64.zip`. Note what
+happens at each step; `resona/resona-log.txt` and `resona/log.txt` hold the details.
+
+1. **Install.** Copy `resona/` to `ports` and `Resona.sh` to `ROMS/PORTS`. Resona appears in
+   Ports with its screenshot.
+2. **CPU first.** Over SSH or a terminal, in the `resona` folder: `./resona_bench.aarch64`. Note
+   the "whole engine" lines (% of one core). Budget: 30 to 40 % at the defaults. Over 40 %: send
+   the output, the parts to cut are named there.
+3. **Start without a microphone.** The map appears within a few seconds and the seed is heard
+   (the "out" meter moves). The header shows a chord and "segue a sala".
+4. **Sticks.** On each node, the left stick moves the XY dot and the sound changes; the right
+   stick moves the node on the map. L2 slows, R2 speeds up. Do the sticks drift at rest? (If so,
+   raise `deadzone` in `resona.cfg`.) Are any axes reversed or swapped? (`joy_axis_*`.)
+5. **Buttons.** D-pad and L1 / R1 go round the nodes; A on A / B changes the engine; Y turns the
+   arpeggio on and off; X puts a node back; Select flips to the setup page and back; Start opens
+   the menu; B closes it; help opens from the menu. Are A / B or X / Y the wrong way round?
+   (`swap_ab`, `swap_xy`.)
+6. **Every node audible.** Turn each node's controls to both ends: sala, vida, A, B, voz, grão,
+   espaço, eco, saída, deriva each change the sound.
+7. **USB microphone.** Plug it in (as for Kerf's Record page). entrada shows its name and "A
+   ouvir ...", the "in" meter follows your voice, and the chords follow what you sing. Try the
+   channels on the setup page. Unplug it: the seed takes over; plug it back: it is heard again.
+   If the system has no driver for it, set `usb_audio = 1` in `resona.cfg`.
+8. **Ten minutes playing.** Clicks or drop-outs? After the run, `resona-log.txt` has a line per
+   minute: note "audio N % of a core", "worst block" (over 100 % means a drop-out) and "starved".
+   If there are clicks, try `audio_buffer = 1024` in `resona.cfg`.
+9. **Battery.** Full charge, Resona left playing with the screen on for 15 minutes: note the
+   battery before and after, and the same for Kerf's sequencer if you have a figure for it.
+10. **Quit and come back.** Hold Select + Start for one second: back in Ports. Start again: the
+    nodes are where you left them and the sound is the same.
+11. **Kerf still fine.** Start Kerf and open a project: nothing changed there.
 
 ## Progress
 
@@ -162,6 +191,10 @@ README, screenshot), `RESONA.md` (with "What has been tested": nothing on a devi
 `RESONA-CHANGELOG.md`, version 0.1.0; both zips build with `tools/build-resona-release.sh` (the
 PortMaster one carries `resona_bench.aarch64`). The log now gives the audio's CPU share (4.7 % on
 the PC). Renders in `dist/resona-renders/` (not committed): seed rms -21.4 dBFS, hummed input -16.0.
+
+**Phase 6 (2026-12-04).** The device checklist above (install, the bench first, sticks, buttons,
+every node, USB microphone, ten minutes with the log's CPU line, battery, saving, Kerf unchanged).
+Nothing in it has been done yet: it needs the RG35XX H. Nothing was pushed and no release made.
 
 ## Tools
 
