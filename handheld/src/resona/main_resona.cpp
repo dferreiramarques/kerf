@@ -11,6 +11,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -142,13 +143,20 @@ namespace
         SampleFifo* fifo = nullptr;
         std::vector<float> input;       // sized before the device starts
         int prefill = 2048;
+        // what the callback costs, for the log: performance-counter ticks spent and frames made,
+        // and the worst callback as a share of the time its audio lasts (in 1/1000)
+        std::atomic<uint64_t> busyTicks { 0 }, frames { 0 };
+        std::atomic<int> worstPermille { 0 };
+        double ticksPerFrame = 0.0;     // performance-counter ticks per audio frame
     };
 
     void SDLCALL audioCallback (void* userdata, Uint8* stream, int length)
     {
         auto* link = static_cast<AudioLink*> (userdata);
+        const Uint64 began = SDL_GetPerformanceCounter();
         float* out = reinterpret_cast<float*> (stream);
         int frames = length / (int) (2 * sizeof (float));
+        const int total = frames;
         // SDL keeps to the size it was opened with; a longer request is rendered in pieces.
         while (frames > 0)
         {
@@ -157,6 +165,15 @@ namespace
             link->engine->render (out, n, link->input.data());     // flushes denormals itself
             out += 2 * n;
             frames -= n;
+        }
+        const Uint64 spent = SDL_GetPerformanceCounter() - began;
+        link->busyTicks.fetch_add (spent, std::memory_order_relaxed);
+        link->frames.fetch_add ((uint64_t) total, std::memory_order_relaxed);
+        if (total > 0 && link->ticksPerFrame > 0.0)
+        {
+            const int permille = (int) (1000.0 * (double) spent / (link->ticksPerFrame * total));
+            if (permille > link->worstPermille.load (std::memory_order_relaxed))
+                link->worstPermille.store (permille, std::memory_order_relaxed);
         }
     }
 
@@ -300,6 +317,7 @@ namespace
                 {
                     audio.rate = have.freq;
                     audio.frames = have.samples;
+                    link.ticksPerFrame = (double) SDL_GetPerformanceFrequency() / (double) have.freq;
                     logLine ("audio: driver %s, %d Hz, %d frames per block", SDL_GetCurrentAudioDriver() != nullptr ? SDL_GetCurrentAudioDriver() : "?",
                              have.freq, (int) have.samples);
                 }
@@ -441,8 +459,12 @@ namespace
             {
                 nextStats += 60.0;
                 const auto& st = engine->status();
-                logLine ("t=%.0f s: %u chords, %u notes, %d voices, %d grains, peak %.2f, input %s, fifo dropped %llu starved %llu",
-                         t, (unsigned) st.chords.load(), (unsigned) (st.notes[0].load() + st.notes[1].load()), st.voices.load(), st.grains.load(),
+                // the audio's share of one core over the last minute, and its worst callback
+                const uint64_t busy = link.busyTicks.exchange (0), made = link.frames.exchange (0);
+                const int worst = link.worstPermille.exchange (0);
+                const double cpu = made > 0 && link.ticksPerFrame > 0.0 ? 100.0 * (double) busy / (link.ticksPerFrame * (double) made) : 0.0;
+                logLine ("t=%.0f s: audio %.1f %% of a core (worst block %.0f %%), %u chords, %u notes, %d voices, %d grains, peak %.2f, input %s, fifo dropped %llu starved %llu",
+                         t, cpu, worst / 10.0, (unsigned) st.chords.load(), (unsigned) (st.notes[0].load() + st.notes[1].load()), st.voices.load(), st.grains.load(),
                          st.outPeak.load(), app.listening() ? "yes" : "seed", (unsigned long long) fifo.dropped(), (unsigned long long) fifo.starved());
             }
 

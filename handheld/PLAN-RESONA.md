@@ -157,6 +157,12 @@ state files, `resona_headless` + `ResonaScript`, the SDL program `main_resona.cp
 200 checks and 4 scripts; ctest 30/30 on MSVC, 33/33 on GCC 14 and GCC ASan+UBSan (WSL). The
 Windows exe ran a script with WASAPI at 48 kHz and the fake input: heard, drawn, exit 0.
 
+**Phase 5 (2026-12-04).** `portmaster/Resona.sh` + `portmaster/resona/` (port.json, gameinfo.xml,
+README, screenshot), `RESONA.md` (with "What has been tested": nothing on a device yet),
+`RESONA-CHANGELOG.md`, version 0.1.0; both zips build with `tools/build-resona-release.sh` (the
+PortMaster one carries `resona_bench.aarch64`). The log now gives the audio's CPU share (4.7 % on
+the PC). Renders in `dist/resona-renders/` (not committed): seed rms -21.4 dBFS, hummed input -16.0.
+
 ## Tools
 
 - Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless. SDL2 2.30.11 MinGW devel

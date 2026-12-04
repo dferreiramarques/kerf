@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Resona.sh</path>
+    <name>Resona</name>
+    <desc>Ambient resynthesis: Resona listens to a USB microphone (or, without one, to a hum of its own) and answers with chords, arpeggios, grains and a long reverb. Eleven nodes sit on a map: the D-pad or L1/R1 picks one, the left stick moves its two controls, the right stick moves the node itself, and how far nodes are from each other sets how fast things change. Your sound is saved by itself.</desc>
+    <developer>David Ferreira Marques</developer>
+    <genre>Music</genre>
+    <image>./resona/screenshot.png</image>
+  </game>
+</gameList>

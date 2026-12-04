@@ -1,0 +1,125 @@
+# Resona for handhelds
+
+Resona is an ambient resynthesis instrument: it listens to a microphone and answers with chords,
+arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
+such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
+It is a program of its own, next to Kerf: its own launcher, package, settings and version
+(0.1.0). Kerf itself is not changed by it.
+
+**Version 0.1.0 has not been started on a handheld yet.** See "What has been tested".
+
+Without a microphone Resona listens to a hum of its own (the internal seed), so it always sounds.
+
+## Folders
+
+| | |
+|--|--|
+| `core/src/resona/` | the sound: DSP, engines, harmony, pitch, space, `ResonaEngine` (no UI, no allocation while rendering) |
+| `core/tests/test_resona_*.cpp` | its tests |
+| `core/tools/resona_bench.cpp`, `resona_render.cpp` | CPU share per part; a WAV render without a window |
+| `handheld/src/resona/` | the program: pages, input, settings, scripts, `main_resona.cpp` (SDL) |
+| `handheld/tests/test_resona_ui.cpp`, `tests/scripts/resona_*.txt` | interface tests and scripted sessions |
+| `handheld/portmaster/Resona.sh`, `portmaster/resona/` | the PortMaster launcher and its metadata |
+| `handheld/tools/build-resona-release.sh` | builds both packages with Zig |
+
+## Build and test on a PC
+
+As for Kerf (see README.md). `cmake -S handheld -B build/handheld` builds `resona_headless`, the
+tests and, when SDL2 is found, the `resona` program. `ctest` runs the core tests, the UI tests and
+the four scripts. `resona_headless --script FILE [--audio-out out.wav] [--fake-input]` runs a
+session without a window; `shot NAME.png` in a script saves the screen.
+
+The packages:
+
+    SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
+
+gives `dist/Resona-handheld-0.1.0-windows-x64.zip` and
+`dist/Resona-handheld-0.1.0-portmaster-aarch64.zip` (with `resona_bench.aarch64`).
+
+## Controls
+
+The keyboard is Kerf's, so both programs feel the same on a PC.
+
+| Pad | Keyboard | |
+|--|--|--|
+| D-pad up/down, L1 / R1 | arrows, Q / R | previous / next node |
+| Left stick | Z X C V | the node's two controls (its XY pad; on deriva, the drift) |
+| Right stick | N M , . | move the node on the map |
+| L2 / R2 held | Ctrl / Shift | fine (x0.2) / coarse (x3) |
+| A | Space / Enter | on entrada: input on / off; on A / B: next engine |
+| X | 1 | put the node back in its place |
+| Y | 2 | arpeggio on / off |
+| Select | 3 | map / setup page |
+| B | Esc | back / close |
+| Start | Tab | menu: continue, settings, help, reset the map, quit |
+| Select + Start held 1 s | 3 + Tab | quit |
+| | F1 / F11 | help / fullscreen |
+
+The nodes are those of the web app: entrada (the input), sala, vida, A, B, voz, grão, espaço, eco,
+saída and deriva. As in the web app, how far nodes are from each other sets how fast things move.
+The setup page holds scale, root, voicing, both engines, the arpeggio, the input and its
+channels, and resetting the map.
+
+## Input
+
+Resona uses Kerf's input code, as the Record page does: the system's audio inputs, and (with
+`usb_audio = 1`) USB microphones that the kernel has no driver for. It listens to one channel or
+to the mix of a pair, resampled to 48 kHz. An input that is unplugged and comes back is opened
+again. Without any input, or with entrada off, the internal seed plays.
+
+## Settings and files
+
+Next to the program: `resona.cfg` (audio buffer and rate, `usb_audio`, the input and its
+channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, the
+pad's axes and buttons), `resona-state.txt` (the sound: every parameter and the place of each
+node, saved a second after a change and on quitting) and `resona-log.txt` (start-up, audio, and a line
+at 10 s and then every minute with the audio's share of one core, its worst block, and how often
+the input ran short or over). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
+
+## Battery
+
+As in Kerf: 60 frames a second while something moves, 30 while an input is heard, 15 when nothing
+changes; an unchanged frame is not drawn again; the input is read every 10 ms. The sound is
+rendered in the audio callback only.
+
+## What was simplified from the web app
+
+- The vocoder has 8 bands; note voices are capped at 16 and grains at 24 (the oldest is stolen).
+- The reverb is the web app's convolution (3.2 s), done as a partitioned convolver.
+- The compressor follows Chromium's curve and makeup, with a simpler (one-pole) level detector.
+- No echo cancellation, so no speakers / headphones output choice: use headphones with a mic.
+- No projector, no slow rotation of the constellation, no particles.
+- One input at a time; no looping of a sound file as the input.
+- The values that shape the sound (`VOC_MAKEUP`, `WET_MAKEUP`, `ENGINE_TRIM`, `P_DEFAULT`, `D`)
+  are the web app's.
+
+## What has been tested
+
+**Nothing has been run on a handheld yet.** Everything below ran on a Windows 11 PC (Ryzen 5
+4600H) and in WSL (Debian) on it.
+
+- Core: 46 tests / 193241 checks, green with MSVC, GCC 14, GCC with ASan + UBSan, and as aarch64
+  binaries (Zig, `-mcpu=cortex_a53`) under qemu-user. They cover the Web Audio building blocks,
+  the convolver against direct convolution, the engines, the harmony and pitch detector, that
+  rendering never allocates, that the output does not depend on the host's buffer size, and that
+  Resona sounds without a microphone.
+- Program: 14 interface tests (200 checks) and 4 scripted sessions (the nodes, the setup page and
+  menu, the seed without an input, listening to a pretend input), green with MSVC, GCC 14 and GCC
+  ASan + UBSan.
+- The Windows package made by `build-resona-release.sh` (Zig) ran on the PC with real audio
+  (WASAPI, 48 kHz, 480-frame blocks): two scripted sessions with a pretend input (the checks
+  passed, the screen was right, the log read 4.7 % of a core for the audio) and one start without
+  a script, closed from the window, which wrote `resona.cfg` and `resona-state.txt`. It has not
+  been played by hand with a pad or a real microphone.
+- The aarch64 build links (against a stand-in libSDL2, as Kerf's does) but has never been started.
+- CPU: the whole engine takes 4.1 % of one PC core at the defaults (4.2 % with an input, 6.1 % in
+  the heaviest settings). The A53 is much slower; how much is not known until `resona_bench` runs
+  on the device (qemu cannot tell). The budget is 30 to 40 % of one A53 core.
+- Renders made with `resona_render` (48 kHz, float WAV, not shipped): the seed at defaults, rms
+  -21.4 dBFS, peak -5.5 dBFS; another seed, peak -0.1 dBFS; dense settings, rms -19.9 dBFS; a
+  synthetic hummed input, rms -16.0 dBFS, peak -0.9 dBFS. They have been measured, not compared
+  by ear with the web app.
+
+## Device checklist
+
+See "Device checklist" in `PLAN-RESONA.md`.

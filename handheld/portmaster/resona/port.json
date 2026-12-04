@@ -1,0 +1,31 @@
+{
+  "version": 4,
+  "name": "resona.zip",
+  "items": [
+    "Resona.sh",
+    "resona"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "Resona",
+    "porter": [
+      "David Ferreira Marques"
+    ],
+    "desc": "Ambient resynthesis: Resona listens to a USB microphone (or, without one, to a hum of its own) and answers with chords, arpeggios, grains and a long reverb. Eleven nodes sit on a map: the D-pad or L1/R1 picks one, the left stick moves its two controls, the right stick moves the node itself, and how far nodes are from each other sets how fast things change. Your sound is saved by itself.",
+    "inst": "muOS: copy the resona folder to ports and Resona.sh to ROMS/PORTS. Knulli and most others: copy both together to roms/ports. A USB microphone is optional. Select flips between the map and the setup page, Start opens the menu and the help is in the menu. Hold SELECT + START for one second to quit.",
+    "genres": [
+      "other"
+    ],
+    "image": null,
+    "rtr": true,
+    "exp": true,
+    "runtime": [],
+    "store": [],
+    "availability": "full",
+    "reqs": [],
+    "arch": [
+      "aarch64"
+    ],
+    "min_glibc": ""
+  }
+}
