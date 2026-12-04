@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.4
 
 - **Gain for the sample**: Start menu > Gain (on both pages), Left/Right in steps of 1 dB from
   -24 to +24 dB. Every slice of the sample plays that much louder or quieter; the WAV is not
