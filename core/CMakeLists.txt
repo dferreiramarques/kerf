@@ -45,8 +45,10 @@ endif()
 # Resona's DSP (the ambient resynthesis program, see handheld/PLAN-RESONA.md): no user interface,
 # no audio-device code, nothing allocated while rendering.
 add_library(resona_core STATIC
+    src/resona/character.cpp
     src/resona/convolver.cpp
-    src/resona/fft.cpp)
+    src/resona/fft.cpp
+    src/resona/synth.cpp)
 
 target_compile_features(resona_core PUBLIC cxx_std_20)
 target_include_directories(resona_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -89,7 +91,8 @@ if(KERF_BUILD_CORE_TESTS)
     add_test(NAME kerf_core_tests COMMAND kerf_core_tests)
 
     add_executable(resona_core_tests
-        tests/test_resona_dsp.cpp)
+        tests/test_resona_dsp.cpp
+        tests/test_resona_synth.cpp)
     target_link_libraries(resona_core_tests PRIVATE resona_core kerf_test_main)
 
     if(MSVC)

@@ -325,9 +325,12 @@ namespace kerf::resona
         float phase = 0.0f;
         float tri = 0.0f;          // integrator state of the triangle
 
-        float next (float freq, double rate) noexcept
+        float next (float freq, double rate) noexcept { return tick (freq / (float) rate); }
+
+        // inc: frequency / sample rate (cycles per sample)
+        float tick (float inc) noexcept
         {
-            const float dt = std::min (std::fabs (freq) / (float) rate, 0.5f);
+            const float dt = std::min (std::fabs (inc), 0.5f);
             float y;
 
             switch (wave)
@@ -358,7 +361,7 @@ namespace kerf::resona
                 }
             }
 
-            phase += freq / (float) rate;
+            phase += inc;
             if (phase >= 1.0f || phase < 0.0f)
                 phase = wrap01 (phase);
             return y;

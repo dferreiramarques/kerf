@@ -6,6 +6,7 @@
 //
 // Under qemu-aarch64 the numbers are only a rough ratio, not the speed of a real Cortex-A53.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,8 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "resona/character.h"
 #include "resona/convolver.h"
 #include "resona/dsp.h"
+#include "resona/synth.h"
+#include "resona/vocoder.h"
 
 using namespace kerf::resona;
 
@@ -190,6 +194,91 @@ int main (int argc, char** argv)
         }));
     }
 
-    std::printf ("  %-44s %6.2f %%\n", "sum of the sections above", total);
+    std::printf ("  %-44s %6.2f %%\n", "sum of the synthetic sections above", total);
+    total = 0.0;
+    std::printf ("Resona's own classes:\n");
+
+    NoiseTables tables;
+    tables.prepare (rate, 3);
+    const float chord[4] = { 50, 57, 62, 69 };
+
+    // both engines as pads (the heaviest pair), in kSub blocks
+    {
+        Rng rng (1);
+        SynthEngine a, b;
+        a.prepare (rate, &tables);
+        b.prepare (rate, &tables);
+        a.setType (EngineType::pad, rng);
+        b.setType (EngineType::vocoder, rng);
+        a.setChord (chord, 4, 50, 0.5f);
+        b.setChord (chord, 4, 50, 0.5f);
+        a.setBrightness (0.5f, 0.15f);
+        b.setBrightness (0.5f, 0.15f);
+        float al[kSub], ar[kSub];
+        report ("engines A pad + B vocoder (3 slots each)", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+            for (int p = 0; p < n; p += kSub)
+            {
+                const int m = std::min (kSub, n - p);
+                a.render (l + p, r + p, m);
+                b.render (al, ar, m);
+                for (int i = 0; i < m; ++i) { l[p + i] += al[i]; r[p + i] += ar[i]; }
+            }
+        }));
+    }
+
+    // a full pool of notes, refilled as they end (worst case: kMaxNotes plucks at once)
+    {
+        Rng rng (2);
+        NotePool pool;
+        pool.prepare (rate, &tables);
+        float bl[kSub], br[kSub];
+        report ("notes: 16 plucks sounding", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+            while (pool.sounding() < kMaxNotes)
+                pool.start (pool.sounding() % 2, EngineType::pad, 60.0f + (float) pool.sounding(), 0, 0.8f, 900.0f, 0.4f, rng);
+            for (int p = 0; p < n; p += kSub)
+            {
+                const int m = std::min (kSub, n - p);
+                std::fill (l + p, l + p + m, 0.0f);
+                std::fill (r + p, r + p + m, 0.0f);
+                pool.render (l + p, r + p, bl, br, m);
+            }
+        }));
+    }
+
+    {
+        Vocoder voc;
+        voc.prepare (rate);
+        float ol[kSub], orr[kSub];
+        report ("vocoder (8 bands)", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+            for (int p = 0; p < n; p += kSub)
+            {
+                const int m = std::min (kSub, n - p);
+                voc.process (l + p, r + p, l + p, ol, orr, m);
+                std::copy (ol, ol + m, l + p);
+                std::copy (orr, orr + m, r + p);
+            }
+        }));
+    }
+
+    // the character stage with every colour on (the worst case; at the centre it is a gain)
+    {
+        Rng rng (3);
+        Character ch;
+        ch.prepare (rate, rng);
+        ch.setPitch (chord, 4, 50, 0.5f);
+        ch.setMix (0.25f, 0.25f, 0.25f, 0.25f, 0.5f, 0.0);
+        float ol[kSub], orr[kSub];
+        report ("character, all four colours on", timeIt (seconds, rate, block, [&] (float* l, float* r, int n) {
+            for (int p = 0; p < n; p += kSub)
+            {
+                const int m = std::min (kSub, n - p);
+                ch.process (l + p, r + p, ol, orr, m);
+                std::copy (ol, ol + m, l + p);
+                std::copy (orr, orr + m, r + p);
+            }
+        }));
+    }
+
+    std::printf ("  %-44s %6.2f %%\n", "sum of Resona's classes above", total);
     return 0;
 }

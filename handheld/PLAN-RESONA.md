@@ -117,11 +117,21 @@ real FFT and a two-stage partitioned convolver (256 / 2048, latency 256) with ma
 normalisation; 15 tests (59 checks, convolver against direct convolution) green with MSVC.
 Bench, MSVC x64 Release on a Ryzen 5 4600H, 48 kHz, % of one core: convolver 3.2 s stereo 2.31,
 two pad engines 0.43, 8-band vocoder 0.32, 16 note voices 1.28, chorus + delay 0.28; sum 4.62.
-No ARM number yet: WSL has no qemu, cmake or Zig and no root (see "Tools").
+aarch64 (Zig, static musl, `-mcpu=cortex_a53`): the 15 tests pass under qemu-aarch64. The bench
+under qemu reads 268 % against 5.06 % for the same code built with GCC on the same host (x53):
+that is qemu's emulation cost, not the A53's speed, so the real figure needs the device
+(`resona_bench` is in the device checklist).
+
+**Phase 1 (2026-12-04).** `synth` (engines pad / vocoder / water / noise with ENGINE_TRIM, a
+16-voice note pool: plucks, drops, wind pings, oldest stolen), `vocoder` (8 bands, VOC_MAKEUP),
+`character` (pcm crush, chop grains, 3 FM voices, LFSR noise; skipped when its gain is 0); `params.h`
+holds P_DEFAULT and D. 25 tests / 109 checks green on MSVC, GCC 14, GCC ASan+UBSan and aarch64
+under qemu; rendering allocates nothing (counted). Bench (MSVC, PC): engines 0.66 %, 16 plucks
+1.14 %, vocoder 0.31 %, character all on 0.29 %. Oscillators start in phase, as in Web Audio.
 
 ## Tools
 
 - Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless; no SDL2 found yet.
-- WSL Debian: GCC 14, no cmake, no qemu, no sudo. For the ARM ratio and sanitizers it needs, without
-  root: `pip install --user cmake ziglang` and `apt-get download qemu-user-static` (unpacked with
-  `dpkg -x`), which is a download David has to allow.
+- WSL Debian: GCC 14, no sudo. With David's leave (2026-12-04): `pip install --user cmake ziglang`
+  and qemu-user unpacked into `~/.local/qemu` (apt lists kept in `~/.local/apt`). The script that
+  builds and runs the core natively and under qemu is reproduced in phase reports when used.
