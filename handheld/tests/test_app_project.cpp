@@ -1338,3 +1338,152 @@ KTEST (SequencerStick, left_and_right_step_the_tempo_by_a_tenth)
     EXPECT_NEAR (t - std::floor (t), 0.3, 1.0e-4);
     EXPECT_NEAR (t, 130.3, 1.01);
 }
+
+// ================================================================= L2 / R2: clear / copy, asked first
+
+namespace
+{
+    // L2 or R2 pressed for a frame and let go on the next: a tap.
+    void tapTrigger (Session& s, Btn b)
+    {
+        Pad down;
+        down.usingKeyboard = false;
+        down.pressed[(int) b] = down.repeated[(int) b] = down.down[(int) b] = true;
+        down.anyInput = true;
+        s.frames (1, down);
+
+        Pad up;
+        up.usingKeyboard = false;
+        up.released[(int) b] = true;
+        up.anyInput = true;
+        s.frames (1, up);
+        s.frames (2);
+    }
+}
+
+KTEST (SequencerAsk, r2_asks_then_r2_again_copies_to_the_next_scene)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();
+    auto& seq = s.engine.sequencer();
+    seq.setCell (0, 0, 0, true);
+    seq.setCell (0, 1, 4, true);
+
+    tapTrigger (s, Btn::R2);
+    EXPECT (s.app->seqAsking());
+    EXPECT (showsWord (s.canvas, "COPY SCENE", theme::text, 2, 80, 150, 560, 190));
+    EXPECT_EQ (seq.cellCount (1), 0);                   // only asked
+
+    tapTrigger (s, Btn::R2);
+    EXPECT (! s.app->seqAsking());
+    EXPECT_EQ (seq.scene(), 1);                         // on the copy
+    EXPECT (seq.cell (1, 0, 0));
+    EXPECT (seq.cell (1, 1, 4));
+    EXPECT (s.toastHas ("copied to scene 2"));
+}
+
+KTEST (SequencerAsk, l2_asks_then_l2_again_clears_and_undo_brings_it_back)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();
+    auto& seq = s.engine.sequencer();
+    seq.setCell (0, 0, 2, true);
+
+    tapTrigger (s, Btn::L2);
+    EXPECT (s.app->seqAsking());
+    EXPECT (seq.cell (0, 0, 2));
+
+    tapTrigger (s, Btn::L2);
+    EXPECT (! s.app->seqAsking());
+    EXPECT_EQ (seq.cellCount (0), 0);
+
+    Pad undo;                                           // Select + B
+    undo.usingKeyboard = false;
+    undo.down[(int) Btn::Select] = undo.pressed[(int) Btn::Select] = true;
+    undo.down[(int) Btn::B] = undo.pressed[(int) Btn::B] = true;
+    s.frames (1, undo);
+    s.frames (2);
+    EXPECT (seq.cell (0, 0, 2));
+}
+
+KTEST (SequencerAsk, any_other_button_cancels_and_does_nothing_else)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();
+    auto& seq = s.engine.sequencer();
+    seq.setCell (0, 0, 2, true);
+
+    for (Btn other : { Btn::A, Btn::B, Btn::R2, Btn::Start })
+    {
+        tapTrigger (s, Btn::L2);
+        EXPECT (s.app->seqAsking());
+        tapTrigger (s, other);                          // R2 is "another button" for the clear question
+        EXPECT (! s.app->seqAsking());
+        EXPECT (s.app->screen() == Screen::sequencer);  // Start did not open the menu
+        EXPECT (! seq.isPlaying());                     // B did not start the transport
+        EXPECT (seq.cell (0, 0, 2));                    // nothing cleared
+        EXPECT_EQ (seq.cellCount (0), 1);               // A did not set the step under the cursor
+        EXPECT_EQ (seq.cellCount (1), 0);               // R2 did not copy
+        EXPECT (s.toastHas ("cancelled"));
+    }
+}
+
+KTEST (SequencerAsk, a_trigger_held_while_a_stick_moves_does_not_ask)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();
+    auto& seq = s.engine.sequencer();
+    seq.setCell (0, 0, 2, true);
+    seq.setTempo (120.0f);
+    s.frames (2);
+
+    Pad coarse;                                         // R2 held + tempo up: coarse
+    coarse.usingKeyboard = false;
+    coarse.down[(int) Btn::R2] = coarse.pressed[(int) Btn::R2] = true;
+    coarse.ly = -1.0f;
+    s.frames (1, coarse);
+    coarse.pressed[(int) Btn::R2] = false;
+    s.frames (20, coarse);
+
+    Pad up;
+    up.usingKeyboard = false;
+    up.released[(int) Btn::R2] = true;
+    s.frames (1, up);
+    s.frames (2);
+
+    EXPECT (! s.app->seqAsking());
+    EXPECT (seq.tempo() > 140.0f);                      // 4x: about 27 BPM in a third of a second
+    EXPECT_EQ (seq.cellCount (1), 0);
+}
+
+KTEST (SequencerAsk, nothing_to_ask_on_an_empty_scene_or_the_last_scene)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();
+    auto& seq = s.engine.sequencer();
+
+    tapTrigger (s, Btn::L2);
+    EXPECT (! s.app->seqAsking());
+    EXPECT (s.toastHas ("already empty"));
+
+    seq.setScene (kerf::StepSequencer::kScenes - 1);
+    s.frames (2);
+    tapTrigger (s, Btn::R2);
+    EXPECT (! s.app->seqAsking());
+    EXPECT (s.toastHas ("last scene"));
+}

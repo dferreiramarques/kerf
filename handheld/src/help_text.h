@@ -62,8 +62,7 @@ namespace kerf::ui
 
         static const HelpRow padSequencer[] = {
             { "D-PAD",      "move the cursor",             HelpTone::normal },
-            { "A",          "step on / off",               HelpTone::normal },
-            { "A + D-PAD",  "paint steps while you move",  HelpTone::normal },
+            { "A",          "step on/off (hold: paint)",   HelpTone::normal },
             { "X",          "erase a step (hold: paint)",  HelpTone::normal },
             { "Y",          "hear the row's slice (hold)", HelpTone::normal },
             { "B",          "play / stop",                 HelpTone::normal },
@@ -71,6 +70,7 @@ namespace kerf::ui
             { "L-STICK",    "tempo: up/down 1, L/R 0.1",   HelpTone::start },
             { "R-STICK",    "swing: up = more",            HelpTone::end },
             { "L2 / R2",    "fine / coarse (held)",        HelpTone::dim },
+            { "L2/R2 tap",  "clear / copy to next scene",  HelpTone::normal },
             { "SEL + L/R",  "pattern length",              HelpTone::normal },
             { "SEL + X",    "clear the row",               HelpTone::normal },
             { "SEL + B",    "undo",                        HelpTone::normal },

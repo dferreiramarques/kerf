@@ -48,6 +48,8 @@ namespace kerf::ui
 
     void App::enterSequencer()
     {
+        seqAsk_ = SeqAsk::none;
+        seqTapL2_ = seqTapR2_ = false;
         seqPainting_ = false;
         seqHearing_ = false;
         auditionTimer_ = 0.0f;
@@ -62,6 +64,8 @@ namespace kerf::ui
 
     void App::leaveSequencer()
     {
+        seqAsk_ = SeqAsk::none;
+        seqTapL2_ = seqTapR2_ = false;
         seqPainting_ = false;
 
         if (seqHearing_ || auditionTimer_ > 0.0f)
@@ -200,6 +204,56 @@ namespace kerf::ui
         showToast ("Scene " + integer (from + 1) + " copied to scene " + integer (from + 2));
     }
 
+    void App::seqAskFor (Btn trigger)
+    {
+        const auto& seq = engine_.sequencer();
+        const int scene = seq.scene();
+
+        if (trigger == Btn::R2)
+        {
+            if (scene >= Seq::kScenes - 1)
+                showToast ("This is the last scene - nothing to copy to");
+            else
+                seqAsk_ = SeqAsk::copy;
+        }
+        else if (seq.cellCount (scene) == 0)
+        {
+            showToast ("Scene " + integer (scene + 1) + " is already empty");
+        }
+        else
+        {
+            seqAsk_ = SeqAsk::clear;
+        }
+    }
+
+    // The question is up: its own trigger again does it, any other button (or key) only closes it.
+    void App::updateSeqAsk (const Pad& pad)
+    {
+        const Btn yes = seqAsk_ == SeqAsk::copy ? Btn::R2 : Btn::L2;
+        bool other = ! pad.commands.empty();
+
+        for (int b = 0; b < kBtnCount; ++b)
+            if (b != (int) yes && pad.pressed[b])
+                other = true;
+
+        if (other)
+        {
+            showToast (seqAsk_ == SeqAsk::copy ? "Copy cancelled" : "Clear cancelled", 1.2f);
+            seqAsk_ = SeqAsk::none;
+        }
+        else if (pad.pressed[(int) yes])
+        {
+            const SeqAsk what = seqAsk_;
+            seqAsk_ = SeqAsk::none;
+
+            if (what == SeqAsk::copy) seqCopySceneToNext();
+            else                      seqClearScene();
+        }
+
+        // The press that answered is not a new tap: its release must not ask again.
+        seqTapL2_ = seqTapR2_ = false;
+    }
+
     void App::seqChangeScene (int direction)
     {
         auto& seq = engine_.sequencer();
@@ -295,6 +349,7 @@ namespace kerf::ui
 
         // Left/right: one 0.1 BPM step on the push, then more while it is held (like a held button).
         const int stepDir = lx <= -0.5f ? -1 : lx >= 0.5f ? 1 : 0;
+        seqSticksMoved_ = stepDir != 0 || tempoStick != 0.0f || swingStick != 0.0f;
 
         const auto stepTempo = [&seq, stepDir]
         {
@@ -360,6 +415,13 @@ namespace kerf::ui
 
             if (auditionTimer_ <= 0.0f && ! seqHearing_)
                 seqAudition (auditionRow_, false);
+        }
+
+        // ---- the copy / clear question takes every button while it is up
+        if (seqAsk_ != SeqAsk::none)
+        {
+            updateSeqAsk (pad);
+            return;
         }
 
         // ---- keyboard-only shortcuts: Delete clears the row, Backspace undoes
@@ -467,8 +529,29 @@ namespace kerf::ui
                 seqMoveCursor (dRow, dCol, seqPainting_);
         }
 
-        // ---- sticks: tempo and swing
+        // ---- sticks: tempo and swing (L2 / R2 held = fine / coarse)
         seqJog (pad, dt);
+
+        // ---- L2 / R2 tapped on their own: ask to clear the scene / copy it to the next one. Held
+        // while a stick moves (fine / coarse), or with another button, they are not a tap.
+        if (pad.pressed[(int) Btn::L2]) seqTapL2_ = true;
+        if (pad.pressed[(int) Btn::R2]) seqTapR2_ = true;
+
+        bool otherPressed = selectHeld || ! pad.commands.empty();
+
+        for (int b = 0; b < kBtnCount; ++b)
+            if (b != (int) Btn::L2 && b != (int) Btn::R2 && pad.pressed[b])
+                otherPressed = true;
+
+        if (seqSticksMoved_ || otherPressed || (pad.pressed[(int) Btn::L2] && pad.pressed[(int) Btn::R2])
+            || (pad.down[(int) Btn::L2] && pad.down[(int) Btn::R2]))
+            seqTapL2_ = seqTapR2_ = false;
+
+        if (pad.released[(int) Btn::R2] && seqTapR2_) { seqTapR2_ = false; seqAskFor (Btn::R2); }
+        else if (pad.released[(int) Btn::L2] && seqTapL2_) { seqTapL2_ = false; seqAskFor (Btn::L2); }
+
+        if (! pad.down[(int) Btn::L2] && ! pad.released[(int) Btn::L2]) seqTapL2_ = false;
+        if (! pad.down[(int) Btn::R2] && ! pad.released[(int) Btn::R2]) seqTapR2_ = false;
     }
 
     // ------------------------------------------------------------------------------ drawing
@@ -480,6 +563,38 @@ namespace kerf::ui
         drawSeqStrip (c);
         drawSeqGrid (c);
         drawSeqHints (c);
+
+        if (seqAsk_ != SeqAsk::none)
+            drawSeqAsk (c);
+    }
+
+    void App::drawSeqAsk (Canvas& c)
+    {
+        const auto& seq = engine_.sequencer();
+        const int scene = seq.scene();
+        const bool copy = seqAsk_ == SeqAsk::copy;
+        const int w = 460, h = 130, x = (kScreenW - w) / 2, y = 150;
+
+        drawDialog (c, x, y, w, h, copy ? "COPY SCENE" : "CLEAR SCENE");
+
+        if (copy)
+        {
+            const int steps = seq.cellCount (scene + 1);
+            c.drawText (x + 14, y + 40, "Copy scene " + integer (scene + 1) + " to scene " + integer (scene + 2) + "?", text, 2);
+            c.drawText (x + 14, y + 62, steps > 0 ? "Replaces its " + integer (steps) + (steps == 1 ? " step." : " steps.") : "Scene " + integer (scene + 2) + " is empty.",
+                        steps > 0 ? warn : textDim, 2);
+        }
+        else
+        {
+            const int steps = seq.cellCount (scene);
+            c.drawText (x + 14, y + 40, "Clear scene " + integer (scene + 1) + "?", text, 2);
+            c.drawText (x + 14, y + 62, "Its " + integer (steps) + (steps == 1 ? " step goes." : " steps go."), warn, 2);
+        }
+
+        const char* again = usingKeyboard_ ? (copy ? "Shift" : "Ctrl") : (copy ? "R2" : "L2");
+        const std::vector<Seg> hints = { { again, brandHi }, { copy ? " again: copy   " : " again: clear   ", textDim },
+                                         { "any other button", brandHi }, { ": cancel", textDim } };
+        drawSegments (c, x + 14, y + h - 22, hints);
     }
 
     void App::drawSeqStrip (Canvas& c)

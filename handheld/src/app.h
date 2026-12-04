@@ -123,6 +123,7 @@ namespace kerf::ui
         int seqRow() const noexcept { return seqRow_; }            // sequencer cursor: slice index ...
         int seqCol() const noexcept { return seqCol_; }            // ... and step (0-based)
         bool seqCanUndo() const noexcept { return ! seqUndo_.empty(); }
+        bool seqAsking() const noexcept { return seqAsk_ != SeqAsk::none; }   // the copy / clear question is up
         int selectedSlice() const noexcept { return selected_; }
         double viewStart() const noexcept { return viewStart_; }
         double viewEnd() const noexcept { return viewEnd_; }
@@ -274,6 +275,8 @@ namespace kerf::ui
         void seqCopySceneToNext();
         void seqClearRow();
         void seqClearScene();
+        void seqAskFor (Btn trigger);              // L2 = clear the scene, R2 = copy it to the next: ask first
+        void updateSeqAsk (const Pad& pad);
         void seqPushUndo (int scene);
         void seqUndo();
         void seqJog (const Pad& pad, float dt);
@@ -286,6 +289,7 @@ namespace kerf::ui
         void drawSeqStrip (Canvas& c);
         void drawSeqGrid (Canvas& c);
         void drawSeqHints (Canvas& c);
+        void drawSeqAsk (Canvas& c);
         void drawPage (Canvas& c, Screen page);
         void drawHeader (Canvas& c);
         void drawHomeHeader (Canvas& c, Screen page);
@@ -357,6 +361,12 @@ namespace kerf::ui
         float tempoJog_ = 120.0f, swingJog_ = 0.5f;    // un-rounded values while a stick moves them
         float tempoTenths_ = 0.0f;                      // the tenths kept while up/down moves the whole BPM
         int tempoStepDir_ = 0;                          // left stick held left (-1) or right (+1): 0.1 BPM steps
+        // L2 / R2 tapped (let go with no stick moved and no other button pressed meanwhile) ask to clear
+        // the scene / copy it to the next one; the same trigger again does it, any other button cancels.
+        enum class SeqAsk { none, copy, clear };
+        SeqAsk seqAsk_ = SeqAsk::none;
+        bool seqTapL2_ = false, seqTapR2_ = false;      // held, and still a tap so far
+        bool seqSticksMoved_ = false;                   // seqJog moved the tempo or the swing this frame
         float tempoStepTimer_ = 0.0f;                   // until the next of those steps
         std::vector<SeqUndo> seqUndo_;
 

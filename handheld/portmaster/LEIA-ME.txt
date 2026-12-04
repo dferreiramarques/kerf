@@ -249,6 +249,8 @@ Comandos - página SEQUENCER
                        esquerda/direita: tempo de 0,1 em 0,1 BPM
  Stick direito         cima/baixo: swing (50% a 75%)
  L2 / R2 (premidos)    tempo e swing mais finos / mais rápidos
+ L2 (toque)            limpa a scene: pergunta primeiro; L2 outra vez limpa, outro botão cancela
+ R2 (toque)            copia a scene para a seguinte: pergunta primeiro; R2 outra vez copia
  Select + Esq./Dir.    tamanho do padrão (1 a 16 passos)
  Select + X            limpar a linha
  Select + B            desfazer

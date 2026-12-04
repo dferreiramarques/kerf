@@ -1,5 +1,14 @@
 # Changes
 
+## 0.5.7
+
+- **Clear or copy a scene from the sequencer page, with a question first**: a tap on R2 asks "Copy
+  scene N to scene N+1?" (and says how many steps it replaces there); R2 again copies it and goes
+  to the copy. A tap on L2 asks "Clear scene N?"; L2 again clears it (Select + B undoes either).
+  Any other button closes the question and does nothing else. Held while a stick moves, L2 / R2
+  are still fine / coarse and ask nothing. On an empty scene (L2) or the last scene (R2) a note
+  says why there is nothing to do.
+
 ## 0.5.6
 
 - **No update at start any more**: `Kerf.sh` no longer goes to GitHub before starting Kerf, so

@@ -107,6 +107,7 @@ sequencer keeps playing on all of them.
 | Left stick left/right | | tempo in 0.1 BPM steps (one per push; held, it repeats) |
 | Right stick up/down | `,` / `.` | swing, 50% to 75% |
 | L2 / R2 (held) | Ctrl / Shift | fine (x0.1) / coarse (x4) tempo and swing |
+| L2 / R2 (tap) | Ctrl / Shift | clear the scene / copy it to the next one: asks first, the same button again does it, any other cancels |
 | Select + Left/Right | 3 + Left/Right | pattern length, 1 to 16 steps |
 | Select + X | Delete | clear the row |
 | Select + B | Backspace | undo |

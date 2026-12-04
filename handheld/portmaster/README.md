@@ -6,7 +6,7 @@ or from a USB MIDI keyboard, and put them in a 16-step pattern on the sequencer 
 the Record page; Select goes round the pages of the set you are on (record / sample library /
 project library, and slicer / sequencer). It is the handheld version of the Kerf web app (https://kerf.monco.io).
 
-**Version 0.5.6.** New: Kerf.sh no longer updates Kerf at start; only Settings > Update Kerf does. **0.5.5:** Settings > Update Kerf updates Kerf from inside it; the left stick sets the tempo in whole BPM (up/down) and in 0.1 BPM steps (left/right). **0.5.4:** gain and limiter in the Start menu. **0.5.3:** the Start menu shows the version of Kerf in its title bar. **0.5.2:** Kerf uses less battery when nothing moves (fewer frames a second;
+**Version 0.5.7.** New: on the sequencer page a tap on R2 / L2 asks to copy the scene to the next one / clear it (the same button again does it). **0.5.6:** Kerf.sh no longer updates Kerf at start; only Settings > Update Kerf does. **0.5.5:** Settings > Update Kerf updates Kerf from inside it; the left stick sets the tempo in whole BPM (up/down) and in 0.1 BPM steps (left/right). **0.5.4:** gain and limiter in the Start menu. **0.5.3:** the Start menu shows the version of Kerf in its title bar. **0.5.2:** Kerf uses less battery when nothing moves (fewer frames a second;
 `power_save = 0` in `kerf.cfg` turns it off), and with the autosave on the header says AUTOSAVED
 instead of UNSAVED; not tried on the device yet. **0.5.1:** muOS no longer dims the screen, mutes or sleeps while Kerf plays or
 records, and Kerf can update itself from the GitHub release (since 0.5.5 only from Settings >
@@ -152,6 +152,7 @@ Sequencer page:
 | Left stick left/right | Tempo in 0.1 BPM steps |
 | Right stick up/down | Swing (50% to 75%) |
 | L2 / R2 (held) | Fine / coarse tempo and swing |
+| L2 / R2 (tap) | Clear the scene / copy it to the next one (asks first: the same button again does it, any other cancels) |
 | Select + Left/Right | Pattern length (1 to 16 steps) |
 | Select + X | Clear the row |
 | Select + B | Undo |
