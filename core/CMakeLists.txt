@@ -42,6 +42,25 @@ else()
     target_compile_options(kerf_core PRIVATE -Wall -Wextra)
 endif()
 
+# Resona's DSP (the ambient resynthesis program, see handheld/PLAN-RESONA.md): no user interface,
+# no audio-device code, nothing allocated while rendering.
+add_library(resona_core STATIC
+    src/resona/convolver.cpp
+    src/resona/fft.cpp)
+
+target_compile_features(resona_core PUBLIC cxx_std_20)
+target_include_directories(resona_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+if(MSVC)
+    target_compile_options(resona_core PRIVATE /utf-8 /W3)
+else()
+    target_compile_options(resona_core PRIVATE -Wall -Wextra)
+endif()
+
+# Times Resona's DSP as a share of one core (see core/tools/resona_bench.cpp).
+add_executable(resona_bench tools/resona_bench.cpp)
+target_link_libraries(resona_bench PRIVATE resona_core)
+
 # The tiny test framework, shared with the handheld tests.
 add_library(kerf_minitest INTERFACE)
 target_include_directories(kerf_minitest INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
@@ -68,4 +87,16 @@ if(KERF_BUILD_CORE_TESTS)
     endif()
 
     add_test(NAME kerf_core_tests COMMAND kerf_core_tests)
+
+    add_executable(resona_core_tests
+        tests/test_resona_dsp.cpp)
+    target_link_libraries(resona_core_tests PRIVATE resona_core kerf_test_main)
+
+    if(MSVC)
+        target_compile_options(resona_core_tests PRIVATE /utf-8 /W3)
+    else()
+        target_compile_options(resona_core_tests PRIVATE -Wall -Wextra)
+    endif()
+
+    add_test(NAME resona_core_tests COMMAND resona_core_tests)
 endif()

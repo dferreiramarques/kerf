@@ -1,0 +1,127 @@
+# Plan: Resona for handhelds
+
+Written on 2026-12-04. Resona (`D:\Documents\GitHub\resona`, read-only reference: `resona.html`,
+`capture-worklet.js`) is ported to the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks) as
+**a program of its own**, `resona`, built from this repository next to `kerf`. Kerf's program,
+pages, projects and package do not change.
+
+## Decisions (David, 2026-12-04)
+
+- **Its own product.** A second executable `resona` built by `handheld/CMakeLists.txt`; its UI
+  sources in `handheld/src/resona/`, its DSP in `core/src/resona/` (library `resona_core`, no UI,
+  no SDL, no allocation in the audio callback), tests in `core/tests/test_resona_*.cpp` and
+  `handheld/tests/`. It reuses Kerf's canvas, theme, font, pad input (`PadTracker`, `SdlInput`),
+  audio capture (`InputHub`: SDL capture, Kerf's own USB audio reader, the pretend inputs), idle
+  inhibit and the script runner's ideas. Own settings file `resona.cfg`, own state file
+  `resona-state.txt`, own log `resona-log.txt`, own version (`handheld/src/resona/version.h`,
+  starting at 0.1.0), own PortMaster package (`Resona.sh` + `resona/`), own README and CHANGELOG
+  (`handheld/RESONA.md`, `handheld/RESONA-CHANGELOG.md`).
+- **Controls**: D-pad up/down or L1/R1 pick the node; **left stick = the node's XY pad**; **right
+  stick = the node's position on the map** (distance = time, as dragging a node's centre in the
+  web app); L2 / R2 held = fine / coarse. The deriva node is a node like the others (left stick =
+  drift vector). Details in phase 4.
+- **Simplified, with David's consent**: 8 vocoder bands (Resona's mobile count); voice caps (at
+  most 16 arpeggio / drop / wind notes and 24 grains sounding, the oldest stolen).
+- **Not simplified** (David did not tick these): **the reverb stays a convolution** with Resona's
+  own impulse (`makeIR`), cut to 3.2 s (Resona's mobile length); 3 pad slots and 3 FM voices (the
+  desktop counts).
+- **v1 has** the arpeggiator and an **internal seed** (a quiet self-generated source when there is
+  no microphone). **v1 does not have** several inputs (one input: a device and one channel or the
+  mix of a pair) or a file in loop.
+- Skipped (from the brief): projector window, PWA/Electron, rotation (R), the particle visuals.
+
+## Architecture
+
+```
+core/src/resona/
+  dsp.h            primitives: Web-Audio-exact biquads, setTargetAtTime smoother, exponential
+                   ramps, polyBLEP saw/square, triangle, sine table, delay lines, equal-power
+                   panner, pink / LFSR noise, xorshift RNG, flush-denormals guard
+  fft.h/.cpp       real FFT (radix-2, precomputed twiddles) for the convolver
+  convolver.h/.cpp uniformly partitioned overlap-save convolution, Web Audio's IR normalisation
+  pitch.h/.cpp     McLeod NSDF detector (capture-worklet.js) and the room analysis (onBlock)
+  harmony.h/.cpp   scales, chordShape, voicingOf, chooseDegree, buildArp, snapToScale
+  engines.h/.cpp   pad / vocoder-carrier / water / noise engines, note voices, grains
+  vocoder.h/.cpp   8 bands: carrier and modulator band-pass pairs, rectifier, 22 Hz low-pass
+  character.h/.cpp crush, chop (grain envelope), FM voices, LFSR noise
+  space.h/.cpp     chorus, feedback delay with tone, pre-delay, convolver, Chromium-style
+                   compressor + limiter
+  constellation.h  node positions, ndist, computeDerived (D), deriva vector and sweep: pure logic
+  params.h         P (normalised params, P_DEFAULT) and D, published to the audio thread
+  resona_engine.h/.cpp  the whole graph; render(out, frames); input frames through an SPSC ring
+handheld/src/resona/  ResonaApp (pages, drawing, controls), main_resona.cpp, resona_headless.cpp
+```
+
+- **Threading.** The UI thread owns P and the constellation, computes D (as the web app does every
+  frame and every 250 ms) and publishes both as a plain struct through a lock-free triple buffer;
+  the audio thread reads the newest at the start of each block. The timers of the web app
+  (`lifeStep` 250 ms, `beatLoop` 25 ms, `scheduler` 40 ms) and the room analysis (`onBlock`, every
+  1024 samples) run **inside the audio thread at block rate**, with events placed on their exact
+  sample: no timers, deterministic for a given RNG seed, so headless renders are reproducible.
+- **Input.** The UI thread reads the open input from `InputHub` once a frame, mixes the chosen
+  channels to mono and pushes them into an SPSC float ring that the audio thread reads (latency:
+  one UI frame plus one block; the dry signal is silent at the default dry/wet of 1). With no input,
+  the internal seed feeds the same path. Sample rate: the output runs at 48000 Hz; an input at
+  another rate is resampled linearly.
+- **CPU budget**: 30-40 % of one Cortex-A53 core at 48 kHz stereo for the whole engine. Measured
+  with `resona_bench` (renders N seconds of the full graph with a test input, prints the real-time
+  ratio and the share per section) on the PC, and under qemu-aarch64 for a rough ARM ratio. The
+  convolution is the largest unknown (estimate 25-35 % alone): if it does not fit, the plan is to
+  keep it a convolution but cheaper (a full-rate head of ~0.4 s and the darker tail at a quarter of
+  the rate, which the impulse's closing low-pass allows), then tell David the numbers before
+  anything else is given up.
+
+## Phases
+
+Each phase ends with: build (MSVC on Windows; GCC in WSL Debian where available), `ctest`, a
+local commit of only these files (the uncommitted Kerf work in `handheld/` is left alone), a
+three-line report here under "Progress". No push, no release.
+
+| Phase | Work | Done when |
+|--|--|--|
+| 0 | DSP primitives, FFT, partitioned convolver with Resona's IR, unit tests, `resona_bench` | Tests green; bench numbers for convolver + an oscillator/biquad load recorded below |
+| 1 | Engines (pad, vocoder carrier, water, noise), note voices with caps, vocoder (8 bands), character (pcm, fm, grain, noise), `ENGINE_TRIM`, `VOC_MAKEUP` | Each part rendered in tests: finite, level within a range of the web formulas, no allocation in render |
+| 2 | Harmony (scales, chords, voicing, chooseDegree, applyChord with glide), pitch detector + room analysis, arpeggiator, beat scheduler, grains, internal seed | Detector finds f0 of test tones within 1 %; chords and arps follow the formulas; deterministic render |
+| 3 | Space (chorus, delay, pre-delay, convolver, compressor, limiter, dry/wet with `WET_MAKEUP`) and the whole `ResonaEngine`; full-graph benchmark | Whole engine in budget on the PC ratio and qemu estimate, or numbers reported to David |
+| 4 | `resona` program: constellation page, setup page, input choice, help, Start menu, settings, `resona.cfg` / state file, power save; `resona_headless` + scripts with screenshots | Works with pad and keyboard; scripts green |
+| 5 | Packaging (`build-release.sh`, `portmaster/Resona.sh`, `port.json`), RESONA.md (incl. "What has been tested"), changelog, version 0.1.0; WAV renders for comparison with the web app | Zips build; docs truthful |
+| 6 | Device checklist for David on the RG35XX H | Checklist written (below) |
+
+## Controls (phase 4 detail)
+
+| Pad | Keyboard | |
+|--|--|--|
+| D-pad up/down, L1 / R1 | arrows, Q / R | previous / next node (sala, vida, A, B, voz, grão, espaço, eco, saída, deriva, entrada) |
+| Left stick | W A S D | the node's XY pad (deriva: drift vector) |
+| Right stick | I J K L | move the node on the map (distance = time) |
+| L2 / R2 held | Ctrl / Shift | fine (x0.1) / coarse (x4) |
+| A | Space | on the entrada node: input on / off; on A / B: next engine type |
+| Y | 2 | arpeggio on / off (web key A) |
+| X | 1 | reset the selected node's position |
+| Select | 3 | NODES / SETUP page |
+| B | Esc | back / close |
+| Start | Tab | menu: setup, input, settings, help, quit |
+
+## Device checklist (phase 6, for David)
+
+Filled in at phase 6: install, start with and without a USB mic, CPU % from `resona-log.txt`
+diagnostics, underruns, battery over 15 minutes, stick feel, every node audible.
+
+## Progress
+
+(Three lines per finished phase.)
+
+**Phase 0 (2026-12-04).** `core/src/resona/`: `dsp.h` (Web Audio biquads with the Q-in-dB quirk,
+setTargetAtTime, exponential ramps, panner, polyBLEP oscillators, delay, pink noise, RNG, FTZ), a
+real FFT and a two-stage partitioned convolver (256 / 2048, latency 256) with makeIR and Chromium's
+normalisation; 15 tests (59 checks, convolver against direct convolution) green with MSVC.
+Bench, MSVC x64 Release on a Ryzen 5 4600H, 48 kHz, % of one core: convolver 3.2 s stereo 2.31,
+two pad engines 0.43, 8-band vocoder 0.32, 16 note voices 1.28, chorus + delay 0.28; sum 4.62.
+No ARM number yet: WSL has no qemu, cmake or Zig and no root (see "Tools").
+
+## Tools
+
+- Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless; no SDL2 found yet.
+- WSL Debian: GCC 14, no cmake, no qemu, no sudo. For the ARM ratio and sanitizers it needs, without
+  root: `pip install --user cmake ziglang` and `apt-get download qemu-user-static` (unpacked with
+  `dpkg -x`), which is a download David has to allow.
