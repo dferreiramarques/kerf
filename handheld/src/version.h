@@ -6,5 +6,5 @@
 
 namespace kerf::ui
 {
-    constexpr const char* kVersion = "0.5.5";
+    constexpr const char* kVersion = "0.5.6";
 }

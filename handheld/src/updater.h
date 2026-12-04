@@ -1,7 +1,7 @@
 #pragma once
 
-// "Update Kerf" in the settings: asks the PortMaster package's own updater (kerf/update.sh, the one
-// Kerf.sh runs before each start) whether the GitHub release has a newer Kerf, and puts it in place.
+// "Update Kerf" in the settings: asks the PortMaster package's own updater (kerf/update.sh; Kerf.sh
+// no longer runs it at start) whether the GitHub release has a newer Kerf, and puts it in place.
 // The script does the network, the SHA-256 check and the file swapping; this only runs it and reads
 // the last line it prints ("result: <what> [version]").
 

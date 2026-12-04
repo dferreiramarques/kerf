@@ -1,5 +1,12 @@
 # Changes
 
+## 0.5.6
+
+- **No update at start any more**: `Kerf.sh` no longer goes to GitHub before starting Kerf, so
+  Kerf opens at once and nothing is downloaded or written while it starts (a reset at that moment
+  cannot leave an update half done). Updates come only from Start > Settings... > Update Kerf,
+  which also puts this launcher in place.
+
 ## 0.5.5
 
 - **Tempo on the left stick, easier to set exactly** (sequencer page): up/down now moves the tempo

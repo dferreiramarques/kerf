@@ -36,15 +36,8 @@ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
 chmod +x "$GAMEDIR/kerf.${DEVICE_ARCH}" 2>/dev/null
 
-# Online: a newer Kerf from the GitHub release is checked, downloaded and put in place first
-# (kerf/update.sh; an empty file kerf/no-update turns it off). Offline it gives up after 3 seconds.
-if [ -f "$GAMEDIR/update.sh" ]; then
-  type pm_message >/dev/null 2>&1 && pm_message "Kerf: checking for updates..."
-  bash "$GAMEDIR/update.sh" "$GAMEDIR" "$LAUNCHER" "kerf.${DEVICE_ARCH}"
-  chmod +x "$GAMEDIR/kerf.${DEVICE_ARCH}" 2>/dev/null
-fi
-
-# Kerf's own "Update Kerf" (Settings) puts the new launcher here too, and starts the new Kerf itself.
+# Updates are only done from Kerf's menu (Settings > Update Kerf, which runs kerf/update.sh): it puts
+# the new launcher here too and starts the new Kerf itself. Nothing is checked or downloaded at start.
 export KERF_LAUNCHER="$LAUNCHER"
 
 pm_platform_helper "$GAMEDIR/kerf.${DEVICE_ARCH}"

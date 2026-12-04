@@ -89,20 +89,15 @@ algum tempo (Configuration > Power Settings). A partir da 0.5.1, enquanto o sequ
 uma slice soa ou estás a gravar, o Kerf pede ao muOS para esperar, tal como faz o leitor de vídeo
 do próprio muOS. Quando o som pára, os tempos do muOS voltam a contar a partir desse momento.
 
-Atualizações automáticas (com o aparelho ligado à net)
-------------------------------------------------------
-Desde a 0.5.1, sempre que abres o Kerf com o Wi-Fi ligado, o lançador (Kerf.sh) vê no GitHub
-se há uma versão nova do Kerf para o aparelho. Se houver, descarrega-a, confirma que o ficheiro
-chegou inteiro (SHA256SUMS da release), confirma que o programa novo arranca e só depois o põe no
-lugar do antigo. O Kerf abre já na versão nova. O kerf.cfg, as tuas samples e os teus projetos não
-são tocados; o programa antigo fica guardado como kerf/kerf.aarch64.prev. Sem net, desiste ao fim
-de 3 segundos e o Kerf abre como está. O que aconteceu fica no kerf/log.txt (linhas "update:") e,
-depois de uma atualização, o kerf/updated.txt diz de que versão para que versão.
-Para desligar: cria um ficheiro vazio chamado no-update dentro da pasta kerf.
-Também podes atualizar sem sair do Kerf: Start > Settings... > Update Kerf. O A vê se há versão
-nova (a linha diz Checking..., depois Up to date, Offline, Failed ou "Get 0.x.y"); outro A em
-"Get 0.x.y" descarrega-a, confirma-a da mesma maneira, guarda o teu trabalho e abre o Kerf novo.
-Pedido no menu funciona mesmo com o no-update.
+Atualizações (com o aparelho ligado à net)
+------------------------------------------
+Só pelo menu: Start > Settings... > Update Kerf. Ao abrir, o Kerf não vai à net.
+O A vê no GitHub se há versão nova (a linha diz Checking..., depois Up to date, Offline, Failed ou
+"Get 0.x.y"); outro A em "Get 0.x.y" descarrega-a, confirma que o ficheiro chegou inteiro
+(SHA256SUMS da release) e que o programa novo arranca, guarda o teu trabalho, põe-no no lugar do
+antigo e abre o Kerf novo. O kerf.cfg, as tuas samples e os teus projetos não são tocados; o
+programa antigo fica guardado como kerf/kerf.aarch64.prev, e o kerf/updated.txt diz de que versão
+para que versão.
 Esta é a última vez que atualizas à mão: copia esta versão inteira (o Kerf.sh e a pasta kerf, como
 na instalação), porque é ela que traz o atualizador (kerf/update.sh).
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Kerf self-updater for the PortMaster package. Kerf.sh runs it before starting Kerf:
+# Kerf self-updater for the PortMaster package. Only Kerf's menu runs it (Kerf.sh no longer does):
 #
 #   bash kerf/update.sh <kerf folder> <path of Kerf.sh> <program file name> [check|install]
 #
