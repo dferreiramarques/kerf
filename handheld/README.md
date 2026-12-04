@@ -91,7 +91,7 @@ sequencer keeps playing on all of them.
 | Select (tap) | 3 | the sequencer page |
 | Select + X | Delete | delete the slice |
 | Select + B | Backspace | undo |
-| Start | Tab | menu (**save project, save as new project, load project**, load sample, **record**, detect, add, delete, clear, undo, **zoom**, go to sequencer, settings, help); "Load sample...", "Record sample..." and "Load project..." open LOAD, REC and PROJ |
+| Start | Tab | menu (**save project, save as new project, load project**, load sample, **record**, detect, add, delete, clear, undo, **zoom**, **gain, limiter**, go to sequencer, settings, help); "Load sample...", "Record sample..." and "Load project..." open LOAD, REC and PROJ |
 
 **Sequencer page**
 
@@ -110,7 +110,7 @@ sequencer keeps playing on all of them.
 | Select + X | Delete | clear the row |
 | Select + B | Backspace | undo |
 | Select (tap) | 3 | the slicer page |
-| Start | Tab | menu (play / stop, tempo, swing, length, scene, copy scene to next, clear row, clear scene, undo, **save project, save as new project, load project**, go to slicer, settings, help) |
+| Start | Tab | menu (play / stop, tempo, swing, length, scene, copy scene to next, clear row, clear scene, undo, **gain, limiter**, **save project, save as new project, load project**, go to slicer, settings, help) |
 
 **Record page, REC** (Kerf starts here; see "Recording" below)
 
@@ -259,7 +259,10 @@ project files of the web app are a different thing (see the roadmap).
 
 `kerf.cfg` and `kerf-log.txt` are written next to the program, so a handheld install is one
 self-contained folder. `kerf.cfg` is a small `key = value` file; every value is range-checked on
-load. The Settings screen covers volume, MIDI mode, the note of slice 1, stick speed and dead
+load. `limiter` (1 to start with) is the Start menu's Limiter: a peak limiter that keeps the
+output at or below 0 dBFS (0: the output is clipped there). The Start menu's Gain is the sample's
+playback gain (-24 to +24 dB); it belongs to the work and is saved in the project, not here.
+The Settings screen covers volume, MIDI mode, the note of slice 1, stick speed and dead
 zone, A/B and X/Y swap, the longest take of the Record page, the autosave
 (`autosave`, off to start with) and the audio buffer. The Record screen writes `record_input`,
 `record_channels` and `record_gain` (what it was left on); `usb_audio` and `usb_midi` turn Kerf's

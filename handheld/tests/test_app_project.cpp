@@ -301,7 +301,7 @@ namespace
         void openSettingsAtProjects()
         {
             tap (Btn::Start);
-            tapTimes (Btn::Down, 12);                 // the slicer's menu: Settings... is the thirteenth
+            tapTimes (Btn::Down, 14);                 // the slicer's menu: Settings... is the fifteenth
             tap (Btn::A);
             tapTimes (Btn::Down, 8);                  // Autosave is the ninth of the settings
             EXPECT (app->screen() == Screen::settings);
@@ -1141,4 +1141,48 @@ KTEST (AppProject, nothing_is_written_while_a_take_is_in_hand)
     s.frames (2);
     EXPECT (dir.has ("clicks.wav.kerf"));
     EXPECT (s.tag() == ProjectKeeper::Tag::saved);
+}
+
+KTEST (AppProject, the_gain_in_the_menu_changes_the_sample_and_is_saved_with_the_project)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.tap (Btn::X);                                     // a slice, so there is work to keep
+
+    s.tap (Btn::Start);
+    s.tapTimes (Btn::Down, 11);                         // Gain, after Zoom
+    s.tap (Btn::Right);
+    s.tap (Btn::Right);
+    s.tap (Btn::Right);
+    EXPECT_EQ (s.engine.sampleGainDb(), 3.0);
+    s.tap (Btn::Left);
+    EXPECT_EQ (s.engine.sampleGainDb(), 2.0);
+
+    s.tap (Btn::B);
+    s.seconds (2.0);                                    // the autosave keeps it
+    EXPECT (dir.read ("clicks.wav.kerf").find ("gain = 2\n") != std::string::npos);
+
+    // A sample loaded again comes back with its gain (loading a sample sets it to 0; the project puts it back).
+    s.load ("clicks.wav");
+    EXPECT_EQ (s.engine.sampleGainDb(), 2.0);
+}
+
+KTEST (AppProject, the_limiter_in_the_menu_is_a_setting)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    EXPECT (s.engine.limiter());                        // on unless kerf.cfg says otherwise
+    s.load ("clicks.wav");
+
+    s.tap (Btn::Start);
+    s.tapTimes (Btn::Down, 12);                         // Limiter, after Gain
+    s.tap (Btn::A);
+    EXPECT (! s.cfg.limiter);
+    EXPECT (! s.engine.limiter());
+    s.tap (Btn::Right);
+    EXPECT (s.cfg.limiter);
+    EXPECT (s.engine.limiter());
 }

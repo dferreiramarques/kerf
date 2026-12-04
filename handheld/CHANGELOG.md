@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- **Gain for the sample**: Start menu > Gain (on both pages), Left/Right in steps of 1 dB from
+  -24 to +24 dB. Every slice of the sample plays that much louder or quieter; the WAV is not
+  changed. The gain is part of the work: it is saved in the project (a new `gain` line, project
+  format 2) and comes back with it. A project without a gain is still written as format 1, so an
+  older Kerf opens it as before; one with a gain is "made by a newer Kerf" there.
+- **Limiter**: Start menu > Limiter (on both pages), A or Left/Right turns it on and off. On, a
+  peak limiter on all of Kerf's output keeps it at or below 0 dBFS (it reacts at once and lets go
+  over 100 ms) instead of clipping. It is a setting (`limiter = 1` in `kerf.cfg`, on to start
+  with).
+
 ## 0.5.3
 
 - **The menu says which Kerf this is**: "Kerf 0.5.3" at the right of the title bar of the Start

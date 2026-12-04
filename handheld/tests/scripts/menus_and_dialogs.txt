@@ -20,9 +20,11 @@ press A
 expect screen editor
 expect slices 16
 
-# Menu entries: Settings (13th), Controls / help (14th), Input test (15th); before them come
-# Save project, Save as new project, Load project..., Load sample..., Record sample... and the slice entries.
+# Menu entries: Settings (15th), Controls / help (16th), Input test (17th); before them come
+# Save project, Save as new project, Load project..., Load sample..., Record sample..., the slice entries, Gain and Limiter.
 press Start
+press Down
+press Down
 press Down
 press Down
 press Down
@@ -46,6 +48,8 @@ press B
 expect screen editor
 
 press Start
+press Down
+press Down
 press Down
 press Down
 press Down

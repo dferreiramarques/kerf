@@ -82,6 +82,18 @@ namespace kerf
         void setMasterVolume (float v) noexcept { masterVolume_.store (v); }
         float masterVolume() const noexcept { return masterVolume_.load(); }
 
+        // The gain of the loaded sample, in dB (kMinSampleGainDb .. kMaxSampleGainDb): every slice of
+        // it plays this much louder or quieter; the file is not changed. loadSample() sets it back to 0.
+        static constexpr float kMinSampleGainDb = -24.0f, kMaxSampleGainDb = 24.0f;
+        void setSampleGainDb (float db) noexcept;
+        float sampleGainDb() const noexcept { return sampleGainDb_.load(); }
+
+        // A peak limiter on the whole output: nothing goes above 0 dBFS. It reacts at once to a peak
+        // and lets go over kLimiterReleaseSeconds. Off, the output is clipped at 0 dBFS instead.
+        static constexpr float kLimiterReleaseSeconds = 0.1f;
+        void setLimiter (bool on) noexcept { limiterOn_.store (on); }
+        bool limiter() const noexcept { return limiterOn_.load(); }
+
         // The slice sampler mode plays (and the one the editor is working on).
         void setSelectedSlice (int index) noexcept { selectedSlice_.store (index); }
         int selectedSlice() const noexcept { return selectedSlice_.load(); }
@@ -90,6 +102,7 @@ namespace kerf
         int copyPlayheads (Playhead* out, int maxOut) const noexcept;
         bool isSliceSounding (int sliceIndex) const noexcept;
         float peakLevel() const noexcept { return peak_.load(); }
+        float limiterReductionDb() const noexcept { return limiterReductionDb_.load(); }   // the most the limiter took off in the last block (0 = nothing)
 
         // Frees samples retired by the audio thread (call once per UI frame).
         void collectGarbage();
@@ -124,6 +137,8 @@ namespace kerf
         std::atomic<int> midiMode_ { 0 };
         std::atomic<int> noteOffset_ { 60 };
         std::atomic<float> masterVolume_ { 0.7f };
+        std::atomic<float> sampleGainDb_ { 0.0f };
+        std::atomic<bool> limiterOn_ { true };
         std::atomic<int> selectedSlice_ { 0 };
 
         // UI-thread only
@@ -138,11 +153,13 @@ namespace kerf
         bool seqPrev_[StepSequencer::kRows] = {};   // was this row lit on the step before? (loop slices are gated by it)
         bool seqUsed_[StepSequencer::kRows] = {};   // did the sequencer start a voice on this row? (released on stop)
         double sampleRate_ = 44100.0;
+        float limiterGain_ = 1.0f;                  // the limiter's gain now (1 = letting everything through)
 
         // audio -> UI feedback
         std::atomic<int> playheadCount_ { 0 };
         std::atomic<int> playheadSlice_[maxPlayheads];
         std::atomic<float> playheadSeconds_[maxPlayheads];
         std::atomic<float> peak_ { 0.0f };
+        std::atomic<float> limiterReductionDb_ { 0.0f };
     };
 }

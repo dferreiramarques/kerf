@@ -637,7 +637,7 @@ KTEST (RecordScreen, the_help_from_the_menu_before_there_is_a_sample_opens_the_p
     r.app->loadFile (wav);
     r.app->waitForLoad();
     r.tap (Btn::Start);
-    for (int i = 0; i < 13; ++i)                    // to "Controls / help"
+    for (int i = 0; i < 15; ++i)                    // to "Controls / help"
         r.tap (Btn::Down, 0);
 
     r.tap (Btn::A);
@@ -1442,7 +1442,7 @@ KTEST (RecordScreen, the_settings_menu_changes_the_limit_of_a_take)
     r.tap (Btn::Start);
     EXPECT (r.app->screen() == Screen::menu);
 
-    for (int i = 0; i < 12; ++i)                    // to "Settings..."
+    for (int i = 0; i < 14; ++i)                    // to "Settings..."
         r.tap (Btn::Down, 0);
 
     r.tap (Btn::A);

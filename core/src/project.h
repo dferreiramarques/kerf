@@ -27,7 +27,7 @@ namespace kerf
 
     struct Project
     {
-        static constexpr int kFormatVersion = 1;                         // what this Kerf writes and reads
+        static constexpr int kFormatVersion = 2;                         // the newest format this Kerf reads (see project.cpp)
         static constexpr int kMaxSlices = 50000;                         // far beyond anything a sample of a few minutes holds
         static constexpr std::size_t kMaxFileBytes = 16u * 1024u * 1024u;
 
@@ -45,6 +45,7 @@ namespace kerf
         int length = StepSequencer::kSteps;
         int scene = 0;
         StepSequencer::Grid grid;
+        float gainDb = 0.0f;                                             // the sample's playback gain (Engine::setSampleGainDb)
 
         // Is `sample` the audio this project was made for (same number of frames, same rate)?
         bool belongsTo (const Sample& sample) const noexcept;

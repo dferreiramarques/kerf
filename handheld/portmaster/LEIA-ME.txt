@@ -193,10 +193,15 @@ Comandos - página SLICER
  Select + X            apagar a slice
  Select + B            desfazer
  Start                 menu (Save project, Save as new project, Load project, Load sample,
-                       Record sample, Auto-detect, Add/Delete/Clear slices, Undo, Zoom, Go
-                       to sequencer, Settings, Controls / help, Input test, Quit)
+                       Record sample, Auto-detect, Add/Delete/Clear slices, Undo, Zoom, Gain,
+                       Limiter, Go to sequencer, Settings, Controls / help, Input test, Quit)
 
 O zoom que estava no Select passou para o menu (Start > Zoom).
+
+Start > Gain (esquerda/direita, de 1 em 1 dB, -24 a +24 dB) torna o sample mais alto ou mais
+baixo ao tocar; o WAV não muda e o ganho fica guardado no projeto. Start > Limiter (A ou
+esquerda/direita) liga e desliga um limitador no som todo do Kerf, que o mantém em 0 dB ou
+abaixo em vez de o cortar; fica guardado no kerf.cfg (limiter = 1, ligado de início).
 
 Comandos - página REC (a página inicial; também em Start > Record sample...)
 ----------------------------------------------------------------------------
@@ -249,8 +254,8 @@ Comandos - página SEQUENCER
  Select + B            desfazer
  Select                página seguinte: o SLICER
  Start                 menu (Play / stop, Tempo, Swing, Length, Scene, Copy scene to next, Clear
-                       row, Clear scene, Undo, Save project, Save as new project, Load
-                       project, Go to slicer, Settings, Controls / help, Quit)
+                       row, Clear scene, Undo, Gain, Limiter, Save project, Save as new
+                       project, Load project, Go to slicer, Settings, Controls / help, Quit)
 
 Como funciona o sequenciador
 ----------------------------

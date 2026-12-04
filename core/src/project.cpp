@@ -9,7 +9,7 @@
 #include "engine.h"
 #include "sample.h"
 
-// The file format, version 1. Plain text, one fact per line, 'name = value'; blank lines and lines
+// The file format, version 1 (and 2, below). Plain text, one fact per line, 'name = value'; blank lines and lines
 // starting with '#' are ignored. Written by serializeProject() in exactly this order:
 //
 //   kerf_project = 1                       the format; has to be the first line
@@ -24,6 +24,13 @@
 //   slice = start=0.25 end=0.5 pitch=1 volume=1 pan=0 mode=shot fade_in=1 fade_out=50 enabled=1
 //   pattern = 1 3 X...X...X...X...         scene 1 to 8, row (= slice) 1 to 128, 16 steps: X lit, . off
 //   end = 12 5                             how many slice and pattern lines the file holds
+//
+// Version 2 adds one line, after 'selected':
+//
+//   gain = 3                               the sample's playback gain in dB, -24 to 24
+//
+// A project whose gain is 0 is written as version 1, without that line, so that a Kerf from before
+// version 2 can still open it; only a project with a gain needs (and says) version 2.
 //
 // 'slice' lines come in the order of the slices; 'pattern' lines only for rows with a step lit.
 // The last line is there to tell a file that was cut short from a complete one.
@@ -225,6 +232,7 @@ namespace kerf
         length = std::clamp (length, 1, StepSequencer::kSteps);
         scene = std::clamp (scene, 0, StepSequencer::kScenes - 1);
         selected = slices.empty() ? 0 : std::clamp (selected, 0, (int) slices.size() - 1);
+        gainDb = fix (gainDb, Engine::kMinSampleGainDb, Engine::kMaxSampleGainDb, 0.0f);
 
         // A pattern row belongs to a slice: where there is none, there is no pattern.
         for (int s = 0; s < StepSequencer::kScenes; ++s)
@@ -241,7 +249,7 @@ namespace kerf
             if (! sameSlice (a.slices[i], b.slices[i]))
                 return false;
 
-        return a.tempo == b.tempo && a.swing == b.swing && a.length == b.length
+        return a.tempo == b.tempo && a.swing == b.swing && a.length == b.length && a.gainDb == b.gainDb
                && std::memcmp (&a.grid, &b.grid, sizeof a.grid) == 0;
     }
 
@@ -251,7 +259,7 @@ namespace kerf
     {
         text.clear();
 
-        if ((int) p.slices.size() > Project::kMaxSlices || ! std::isfinite (p.tempo) || ! std::isfinite (p.swing))
+        if ((int) p.slices.size() > Project::kMaxSlices || ! std::isfinite (p.tempo) || ! std::isfinite (p.swing) || ! std::isfinite (p.gainDb))
             return false;
 
         for (const auto& s : p.slices)
@@ -263,7 +271,8 @@ namespace kerf
 
         t += "# Kerf project: the slices and patterns made from one sample. Kerf saves it next to the sample\n";
         t += "# (its name is the sample's name plus .kerf) and reads it again when that sample is loaded.\n";
-        t += "kerf_project = " + std::to_string (Project::kFormatVersion) + "\n";
+        const bool hasGain = p.gainDb != 0.0f;
+        t += "kerf_project = " + std::string (hasGain ? "2" : "1") + "\n";
         t += "audio = " + oneLine (p.audio) + "\n";
         t += "frames = " + std::to_string (p.frames) + "\n";
         t += "rate = " + std::to_string (p.rate) + "\n";
@@ -272,6 +281,9 @@ namespace kerf
         t += "length = " + std::to_string (p.length) + "\n";
         t += "scene = " + std::to_string (p.scene + 1) + "\n";
         t += "selected = " + std::to_string (p.slices.empty() ? 0 : p.selected + 1) + "\n";
+
+        if (hasGain)
+            t += "gain = " + formatFloat (p.gainDb) + "\n";
 
         for (const auto& s : p.slices)
         {
@@ -330,7 +342,7 @@ namespace kerf
 
         Project& p = out.project;
 
-        enum Once { oAudio, oFrames, oRate, oTempo, oSwing, oLength, oScene, oSelected, oEnd, oCount };
+        enum Once { oAudio, oFrames, oRate, oTempo, oSwing, oLength, oScene, oSelected, oEnd, oGain, oCount };
         bool seen[oCount] = {};
         bool patternSeen[StepSequencer::kScenes][StepSequencer::kRows] = {};
         bool haveVersion = false;
@@ -436,6 +448,11 @@ namespace kerf
                 if (! once (oSelected)) return fail (lineNo, "'selected' twice");
                 if (! parseInt (value, number)) return fail (lineNo, "'selected' is not a number");
                 p.selected = std::max (0, toInt (number) - 1);
+            }
+            else if (key == "gain" && out.version >= 2)
+            {
+                if (! once (oGain)) return fail (lineNo, "'gain' twice");
+                if (! parseFloat (value, p.gainDb)) return fail (lineNo, "'gain' is not a number");
             }
             else if (key == "slice")
             {
@@ -602,6 +619,7 @@ namespace kerf
         p.length = seq.length();
         p.scene = seq.scene();
         p.grid = seq.snapshot();
+        p.gainDb = engine.sampleGainDb();
 
         p.sanitize (sample != nullptr ? sample->durationSeconds() : 0.0);
         return p;
@@ -627,6 +645,7 @@ namespace kerf
         seq.setScene (p.scene);
 
         engine.setSelectedSlice (p.selected);
+        engine.setSampleGainDb (p.gainDb);
         return true;
     }
 }

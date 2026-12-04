@@ -14,6 +14,7 @@ namespace kerf::ui
     {
         // sound
         float masterVolume = 0.7f;   // 0..1 (the web app's default)
+        bool limiter = true;         // a peak limiter on the output keeps it at or below 0 dBFS; off, it is clipped there
         int midiMode = 0;            // 0 = trigger (one note per slice), 1 = sampler (selected slice, pitched)
         int noteOffset = 60;         // MIDI note of slice 1 in trigger mode
         bool usbMidi = true;         // read USB MIDI devices that the kernel has no driver for (Linux)

@@ -414,7 +414,7 @@ KTEST (ProjectKeeper, a_damaged_project_is_not_used_and_not_touched_while_only_l
 KTEST (ProjectKeeper, a_project_of_a_newer_kerf_is_left_alone_for_good)
 {
     Rig r (4 * 44100, 44100.0, false);
-    const std::string text = "kerf_project = 2\nfuture = things\n";
+    const std::string text = "kerf_project = 3\nfuture = things\n";
     r.dir.write ("rec.wav.kerf", text);
 
     const auto opened = r.load();

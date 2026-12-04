@@ -28,6 +28,7 @@ namespace kerf::ui
         project_.setEnabled (cfg_.projects);
 
         engine_.setMasterVolume (cfg_.masterVolume);
+        engine_.setLimiter (cfg_.limiter);
         engine_.setNoteOffset (cfg_.noteOffset);
         engine_.setMidiMode (cfg_.midiMode == 1 ? kerf::VoiceEngine::MidiMode::sampler : kerf::VoiceEngine::MidiMode::trigger);
 
@@ -935,6 +936,7 @@ namespace kerf::ui
             [this] { return std::string (! wave_.valid() ? "-" : viewShowsAll() ? "ALL" : "SLICE"); },
             [this] (int) { toggleView(); },
             needSample ([this] { setScreen (Screen::editor); toggleView(); }) });
+        addSoundItems();
         menu_.items.push_back ({ "Go to sequencer", nullptr, nullptr, needSample ([this] { cyclePage (+1); }) });
         menu_.items.push_back ({ "Settings...", nullptr, nullptr, [this] { openSettings(); } });
         menu_.items.push_back ({ "Controls / help", nullptr, nullptr, [this] { openHelp(); } });
@@ -975,6 +977,7 @@ namespace kerf::ui
         menu_.items.push_back ({ "Clear row", nullptr, nullptr, [this] { seqClearRow(); setScreen (Screen::sequencer); } });
         menu_.items.push_back ({ "Clear scene", nullptr, nullptr, [this] { seqClearScene(); setScreen (Screen::sequencer); } });
         menu_.items.push_back ({ "Undo", nullptr, nullptr, [this] { seqUndo(); setScreen (Screen::sequencer); } });
+        addSoundItems();
         menu_.items.push_back ({ "Save project", [this] { return projectMenuValue(); }, nullptr,
                                  [this] { saveProject (false); setScreen (Screen::sequencer); } });
         menu_.items.push_back ({ "Save as new project", nullptr, nullptr, [this] { saveProject (true); setScreen (Screen::sequencer); } });
@@ -983,6 +986,38 @@ namespace kerf::ui
         menu_.items.push_back ({ "Settings...", nullptr, nullptr, [this] { openSettings(); } });
         menu_.items.push_back ({ "Controls / help", nullptr, nullptr, [this] { openHelp(); } });
         menu_.items.push_back ({ "Quit", nullptr, nullptr, [this] { if (confirmDiscard()) { saveSettings(); quit_ = true; } } });
+    }
+
+    // The sample's gain is part of the work (it is saved in the project); the limiter is a setting
+    // (kerf.cfg) and is for everything Kerf plays.
+    void App::addSoundItems()
+    {
+        menu_.items.push_back ({ "Gain",
+            [this] {
+                if (! wave_.valid())
+                    return std::string ("-");
+                const float db = engine_.sampleGainDb();
+                return std::string (db > 0.0f ? "+" : "") + fixed ((double) db, 1) + " dB";
+            },
+            [this] (int d) { changeGain (d); },
+            nullptr });
+
+        menu_.items.push_back ({ "Limiter",
+            [this] { return std::string (cfg_.limiter ? "ON" : "OFF"); },
+            [this] (int) { cfg_.limiter = ! cfg_.limiter; engine_.setLimiter (cfg_.limiter); saveSettings(); },
+            [this] { cfg_.limiter = ! cfg_.limiter; engine_.setLimiter (cfg_.limiter); saveSettings(); } });
+    }
+
+    void App::changeGain (int steps)
+    {
+        if (! wave_.valid())
+        {
+            showToast ("Load a sample first");
+            return;
+        }
+
+        engine_.setSampleGainDb (std::round (engine_.sampleGainDb()) + (float) steps);
+        checkEdited();
     }
 
     void App::buildSettings()

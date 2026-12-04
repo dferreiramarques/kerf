@@ -75,6 +75,7 @@ namespace kerf::ui
         std::ostringstream o;
         o << "# Kerf settings. Edit while the program is closed.\n";
         o << "master_volume = " << masterVolume << "\n";
+        o << "limiter = " << (limiter ? 1 : 0) << "   # 1 = a limiter keeps the output at or below 0 dB; 0 = it is clipped there\n";
         o << "midi_mode = " << midiMode << "   # 0 trigger, 1 sampler\n";
         o << "note_offset = " << noteOffset << "\n";
         o << "usb_midi = " << (usbMidi ? 1 : 0) << "   # 1 = read USB MIDI keyboards that the system has no driver for\n";
@@ -133,6 +134,7 @@ namespace kerf::ui
             int i; float f; bool b;
 
             if (key == "master_volume" && parseFloat (value, f)) c.masterVolume = f;
+            else if (key == "limiter" && parseBool (value, b)) c.limiter = b;
             else if (key == "midi_mode" && parseInt (value, i)) c.midiMode = i;
             else if (key == "note_offset" && parseInt (value, i)) c.noteOffset = i;
             else if (key == "usb_midi" && parseBool (value, b)) c.usbMidi = b;

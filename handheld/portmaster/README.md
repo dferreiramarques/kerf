@@ -136,7 +136,7 @@ Slicer page:
 | Select | Next page: the sequencer |
 | Select + X | Delete the slice |
 | Select + B | Undo |
-| Start | Menu (Save project, Save as new project, Load project, Load sample, Record sample, Auto-detect, Add / Delete / Clear slices, Undo, Zoom, Go to sequencer, Settings, Controls / help, Input test, Quit) |
+| Start | Menu (Save project, Save as new project, Load project, Load sample, Record sample, Auto-detect, Add / Delete / Clear slices, Undo, Zoom, Gain, Limiter, Go to sequencer, Settings, Controls / help, Input test, Quit) |
 
 Sequencer page:
 
@@ -155,7 +155,7 @@ Sequencer page:
 | Select + X | Clear the row |
 | Select + B | Undo |
 | Select | Next page: the slicer |
-| Start | Menu (Play / stop, Tempo, Swing, Length, Scene, Copy scene to next, Clear row, Clear scene, Undo, Save project, Save as new project, Load project, Go to slicer, Settings, Controls / help, Quit) |
+| Start | Menu (Play / stop, Tempo, Swing, Length, Scene, Copy scene to next, Clear row, Clear scene, Undo, Gain, Limiter, Save project, Save as new project, Load project, Go to slicer, Settings, Controls / help, Quit) |
 
 Hold Select + Start for 1 s to quit. In a menu, B or Start closes it.
 

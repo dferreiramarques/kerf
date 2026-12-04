@@ -250,6 +250,8 @@ press Down
 press Down
 press Down
 press Down
+press Down
+press Down
 press A
 expect screen settings
 press B
@@ -263,8 +265,10 @@ press B
 expect screen sequencer
 expect page sequencer
 
-# "Go to slicer" (13th entry) is the menu route to the other page.
+# "Go to slicer" (15th entry) is the menu route to the other page.
 press Start
+press Down
+press Down
 press Down
 press Down
 press Down

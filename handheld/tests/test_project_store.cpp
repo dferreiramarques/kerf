@@ -147,7 +147,7 @@ KTEST (ProjectStore, what_was_written_is_read_back)
 KTEST (ProjectStore, a_file_of_a_newer_kerf_is_reported_as_newer_and_is_not_read)
 {
     TempFolder dir;
-    const std::string text = "kerf_project = 2\nsomething = that\nis not this Kerf's business\n";
+    const std::string text = "kerf_project = 3\nsomething = that\nis not this Kerf's business\n";
     dir.write ("kick.wav.kerf", text);
 
     const auto r = store::read (dir / "kick.wav.kerf");

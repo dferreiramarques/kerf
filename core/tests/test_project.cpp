@@ -904,18 +904,18 @@ KTEST (project_file, a_pattern_needs_a_slice)
 
 KTEST (project_file, a_newer_version_is_recognised_and_not_read)
 {
-    const std::string future = "kerf_project = 2\nsomething = the next version writes differently\n[not even lines]\n";
+    const std::string future = "kerf_project = 3\nsomething = the next version writes differently\n[not even lines]\n";
     const auto parsed = parseProject (future);
 
     EXPECT (parsed.status == ProjectParse::Status::newer);
-    EXPECT_EQ (parsed.version, 2);
+    EXPECT_EQ (parsed.version, 3);
     EXPECT (parsed.error.find ("newer") != std::string::npos);
     EXPECT (parsed.project.slices.empty());
 
     EXPECT (parseProject ("# comment\n\nkerf_project = 99\n").status == ProjectParse::Status::newer);
     EXPECT (parseProject ("kerf_project = 1000000\n").status == ProjectParse::Status::newer);
-    EXPECT (parseProject ("kerf_project = 2").status == ProjectParse::Status::newer);
-    EXPECT (parseProject (replacing (smallFile(), "kerf_project", "kerf_project = 2")).status == ProjectParse::Status::newer);
+    EXPECT (parseProject ("kerf_project = 3").status == ProjectParse::Status::newer);
+    EXPECT (parseProject (replacing (smallFile(), "kerf_project", "kerf_project = 3")).status == ProjectParse::Status::newer);
 
     // A version that is not a number is damage, not the future.
     EXPECT (isDamaged ("kerf_project = 2x\n"));
@@ -1691,4 +1691,175 @@ KTEST (project_engine, moving_around_does_not_change_the_work)
 
     e.sequencer().setCell (0, 1, 4, true);
     EXPECT (! sameWork (base, captureProject (e)));
+}
+
+// ============================================================================ gain and limiter
+
+KTEST (project_file, gain_is_written_as_version_2_and_read_back)
+{
+    Project p = makeProject();
+    p.gainDb = 4.5f;
+    const std::string text = write (p);
+    EXPECT (text.find ("kerf_project = 2") != std::string::npos);
+    EXPECT (text.find ("gain = 4.5") != std::string::npos);
+
+    const auto parsed = parseProject (text);
+    EXPECT (parsed.status == ProjectParse::Status::ok);
+    EXPECT_EQ (parsed.version, 2);
+    EXPECT_EQ (parsed.project.gainDb, 4.5);
+    EXPECT (identical (parsed.project, p));
+}
+
+KTEST (project_file, no_gain_is_still_written_as_version_1)
+{
+    // So that a Kerf from before the gain can open it.
+    const std::string text = write (makeProject());
+    EXPECT (text.find ("kerf_project = 1") != std::string::npos);
+    EXPECT (text.find ("gain =") == std::string::npos);
+    EXPECT_EQ (parseProject (text).project.gainDb, 0.0);
+}
+
+KTEST (project_file, the_gain_line_is_read_strictly)
+{
+    const std::string v2 = replacing (smallFile(), "kerf_project", "kerf_project = 2");
+    const std::string withGain = replacing (v2, "selected", "selected = 1\ngain = -6");
+    EXPECT (! isDamaged (withGain));
+    EXPECT_EQ (parseProject (withGain).project.gainDb, -6.0);
+    EXPECT (! isDamaged (v2));                                                       // version 2 without a gain: 0 dB
+    EXPECT_EQ (parseProject (v2).project.gainDb, 0.0);
+
+    EXPECT (isDamaged (replacing (smallFile(), "selected", "selected = 1\ngain = -6")));   // version 1 has no gain
+    EXPECT (isDamaged (doubling (withGain, "gain")));
+    EXPECT (isDamaged (replacing (withGain, "gain", "gain = loud")));
+    EXPECT (isDamaged (replacing (withGain, "gain", "gain = nan")));
+
+    // Out of range is brought into range, not refused.
+    Project p = parseProject (replacing (withGain, "gain", "gain = 99")).project;
+    p.sanitize (1.0);
+    EXPECT_EQ (p.gainDb, 24.0);
+}
+
+KTEST (project_file, gain_is_part_of_the_work)
+{
+    const Project base = makeProject();
+    Project q = base;
+    q.gainDb = 1.0f;
+    EXPECT (! sameWork (base, q));
+}
+
+namespace
+{
+    // One full-scale loop slice over all of a constant sample, playing.
+    struct LoudRig
+    {
+        Engine engine;
+
+        explicit LoudRig (float level)
+        {
+            engine.prepare (44100.0);
+            auto s = std::make_shared<Sample>();
+            s->data.resize (2, 44100);
+            s->sampleRate = 44100.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 44100; ++i)
+                    s->data.channel (ch)[i] = level;
+            engine.loadSample (s);
+            Slice slice = makeSlice (0.0f, 1.0f);
+            slice.mode = Slice::Mode::loop;
+            slice.fadeInMs = 0.0f;
+            engine.slices().replaceAll ({ slice });
+            engine.setMasterVolume (1.0f);
+        }
+
+        // The highest absolute output over `frames`, after the first `skip`.
+        float peak (int frames, int skip = 0)
+        {
+            std::vector<float> out (512 * 2);
+            float highest = 0.0f;
+
+            for (int done = 0; done < skip + frames; done += 512)
+            {
+                engine.render (out.data(), 512);
+                if (done >= skip)
+                    for (float v : out)
+                        highest = std::max (highest, std::abs (v));
+            }
+
+            return highest;
+        }
+    };
+}
+
+KTEST (engine_gain, sample_gain_scales_the_output)
+{
+    LoudRig rig (0.1f);
+    rig.engine.triggerPreview (0);
+    const float flat = rig.peak (4096, 2048);
+    EXPECT (flat > 0.01f);
+
+    rig.engine.setSampleGainDb (-6.0f);
+    EXPECT_NEAR (rig.peak (4096, 2048) / flat, std::pow (10.0, -6.0 / 20.0), 0.01);
+
+    rig.engine.setSampleGainDb (12.0f);
+    EXPECT_NEAR (rig.peak (4096, 2048) / flat, std::pow (10.0, 12.0 / 20.0), 0.02);
+    EXPECT_EQ (rig.engine.limiterReductionDb(), 0.0);        // nothing near 0 dBFS
+}
+
+KTEST (engine_gain, gain_is_clamped_and_reset_by_a_new_sample)
+{
+    Engine e;
+    e.setSampleGainDb (40.0f);
+    EXPECT_EQ (e.sampleGainDb(), 24.0);
+    e.setSampleGainDb (-40.0f);
+    EXPECT_EQ (e.sampleGainDb(), -24.0);
+    e.setSampleGainDb (std::nanf (""));
+    EXPECT_EQ (e.sampleGainDb(), 0.0);
+
+    e.setSampleGainDb (5.0f);
+    e.prepare (44100.0);
+    e.loadSample (makeSample (100, 44100.0));
+    EXPECT_EQ (e.sampleGainDb(), 0.0);
+}
+
+KTEST (engine_gain, the_limiter_keeps_the_output_at_0_dBFS)
+{
+    LoudRig rig (0.8f);
+    rig.engine.setLimiter (true);
+    rig.engine.setSampleGainDb (24.0f);
+    rig.engine.triggerPreview (0);
+
+    const float peak = rig.peak (44100);
+    EXPECT (peak <= 1.0f);
+    EXPECT (peak > 0.99f);                                   // limited, not turned down
+    EXPECT (rig.engine.limiterReductionDb() > 10.0f);
+
+    // It lets go when the sound gets quieter again.
+    rig.engine.setSampleGainDb (-24.0f);
+    rig.peak (2 * 44100);
+    EXPECT_EQ (rig.engine.limiterReductionDb(), 0.0);
+}
+
+KTEST (engine_gain, without_the_limiter_the_output_is_clipped)
+{
+    LoudRig rig (0.8f);
+    rig.engine.setLimiter (false);
+    EXPECT (! rig.engine.limiter());
+    rig.engine.setSampleGainDb (24.0f);
+    rig.engine.triggerPreview (0);
+
+    EXPECT_EQ (rig.peak (8192), 1.0);
+    EXPECT_EQ (rig.engine.limiterReductionDb(), 0.0);
+}
+
+KTEST (project_engine, capture_and_apply_carry_the_gain)
+{
+    EngineRig rig;
+    auto& e = rig.engine;
+    e.setSampleGainDb (-3.0f);
+    Project p = captureProject (e);
+    EXPECT_EQ (p.gainDb, -3.0);
+
+    p.gainDb = 7.0f;
+    EXPECT (applyProject (e, p));
+    EXPECT_EQ (e.sampleGainDb(), 7.0);
 }

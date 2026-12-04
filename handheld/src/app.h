@@ -196,6 +196,8 @@ namespace kerf::ui
         void openRecord();
         void buildMenu();
         void buildSliceMenu();
+        void addSoundItems();        // "Gain" and "Limiter", in both page menus
+        void changeGain (int steps); // the sample's playback gain, 1 dB a step
         void buildSequencerMenu();
         void buildHomeMenu();
         void buildSettings();

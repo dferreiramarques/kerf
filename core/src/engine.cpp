@@ -31,6 +31,12 @@ namespace kerf
         std::fill (std::begin (pressed_), std::end (pressed_), false);
         std::fill (std::begin (seqPrev_), std::end (seqPrev_), false);
         std::fill (std::begin (seqUsed_), std::end (seqUsed_), false);
+        limiterGain_ = 1.0f;
+    }
+
+    void Engine::setSampleGainDb (float db) noexcept
+    {
+        sampleGainDb_.store (std::isfinite (db) ? std::clamp (db, kMinSampleGainDb, kMaxSampleGainDb) : 0.0f);
     }
 
     void Engine::render (float* out, int numFrames)
@@ -237,19 +243,46 @@ namespace kerf
         if (done < numFrames)
             voices_.renderNextBlock (scratch_, done, numFrames - done);
 
-        const auto gain = masterVolume_.load();
+        // The sample's gain and the master volume, then the limiter (or a plain clip at 0 dBFS).
+        const auto gain = masterVolume_.load() * std::pow (10.0f, sampleGainDb_.load() / 20.0f);
+        const bool limiting = limiterOn_.load();
+        const float release = (float) std::exp (-1.0 / (sampleRate_ * (double) kLimiterReleaseSeconds));
         const float* l = scratch_.channel (0);
         const float* r = scratch_.channel (1);
         float blockPeak = 0.0f;
+        float lowestGain = 1.0f;
 
         for (int i = 0; i < numFrames; ++i)
         {
-            const auto sl = std::clamp (l[i] * gain, -1.0f, 1.0f);
-            const auto sr = std::clamp (r[i] * gain, -1.0f, 1.0f);
+            float sl = l[i] * gain;
+            float sr = r[i] * gain;
+
+            if (limiting)
+            {
+                // Both channels share one gain (the stereo picture stays put). A peak over 0 dBFS
+                // brings the gain down at once, far enough that this frame is at 0 dBFS; then it
+                // rises back towards 1 smoothly.
+                const float framePeak = std::max (std::abs (sl), std::abs (sr));
+                const float needed = framePeak > 1.0f ? 1.0f / framePeak : 1.0f;
+                limiterGain_ = needed < limiterGain_ ? needed : needed + (limiterGain_ - needed) * release;
+                if (limiterGain_ > 0.999f) limiterGain_ = 1.0f;   // the last 0.01 dB in one go (in float, the release stalls just short of 1)
+                sl *= limiterGain_;
+                sr *= limiterGain_;
+                lowestGain = std::min (lowestGain, limiterGain_);
+            }
+            else
+            {
+                limiterGain_ = 1.0f;
+            }
+
+            sl = std::clamp (sl, -1.0f, 1.0f);
+            sr = std::clamp (sr, -1.0f, 1.0f);
             out[2 * i] = sl;
             out[2 * i + 1] = sr;
             blockPeak = std::max (blockPeak, std::max (std::abs (sl), std::abs (sr)));
         }
+
+        limiterReductionDb_.store (lowestGain < 1.0f ? -20.0f * std::log10 (lowestGain) : 0.0f, std::memory_order_relaxed);
 
         // Peak meter with a simple per-block fall-off.
         const auto previous = peak_.load (std::memory_order_relaxed);
@@ -296,6 +329,7 @@ namespace kerf
         bank_.clear();
         seq_.reset();   // the patterns belong to the old slices
         selectedSlice_.store (0);
+        sampleGainDb_.store (0.0f);   // the gain belongs to the old sample too
 
         Command c;
         c.type = Command::Type::setSample;
