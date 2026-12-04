@@ -37,8 +37,8 @@ SDL2_INCLUDE="${SDL2_INCLUDE:-${SDL2_WIN:+$SDL2_WIN/include/SDL2}}"
 
 die() { echo "build-release: $*" >&2; exit 1; }
 
-VERSION="$(sed -n 's/.*kVersion = "\([0-9][0-9.]*\)".*/\1/p' "$HANDHELD/src/main.cpp" | head -n1)"
-[ -n "$VERSION" ] || die "cannot read the version from handheld/src/main.cpp"
+VERSION="$(sed -n 's/.*kVersion = "\([0-9][0-9.]*\)".*/\1/p' "$HANDHELD/src/version.h" | head -n1)"
+[ -n "$VERSION" ] || die "cannot read the version from handheld/src/version.h"
 
 command -v python3 >/dev/null || die "python3 is needed"
 $ZIG version >/dev/null 2>&1 || die "Zig not found (ZIG='$ZIG'). Install it or run: pip install ziglang; ZIG='python3 -m ziglang' $0"

@@ -30,6 +30,7 @@
 #include "path_util.h"
 #include "sample.h"
 #include "theme.h"
+#include "version.h"
 
 using namespace kerf;
 using namespace kerf::ui;
@@ -1366,6 +1367,35 @@ KTEST (RecordScreen, the_demo_inputs_of_the_headless_runner_are_these_four)
 }
 
 // ----------------------------------------------------------------------------------- the menus
+
+KTEST (RecordScreen, the_menu_says_which_version_of_Kerf_this_is)
+{
+    Rig r;
+    r.frames (2);
+    r.tap (Btn::Start);
+    EXPECT (r.app->screen() == Screen::menu);
+
+    // "Kerf <version>" at the right of the title bar: the menu before there is a sample has five
+    // entries, so its box is 420 x 186 in the middle of the screen (x 110, y 137).
+    const std::string version = std::string ("Kerf ") + kVersion;
+    const int right = 110 + 420 - 12, top = 137 + 10;
+    Canvas expected (kScreenW, kScreenH);
+    expected.clear (0);
+    expected.drawText (right - Canvas::textWidth (version, 1), top, version, theme::textDim, 1);
+
+    bool same = true;
+    int lit = 0;
+
+    for (int y = top - 2; y < top + 10; ++y)
+        for (int x = 300; x < right + 2; ++x)
+        {
+            const bool shown = r.canvas.pixelAt (x, y) == theme::textDim, wanted = expected.pixelAt (x, y) == theme::textDim;
+            same = same && shown == wanted;
+            lit += wanted ? 1 : 0;
+        }
+
+    EXPECT (same && lit > 20);
+}
 
 KTEST (RecordScreen, the_settings_menu_changes_the_limit_of_a_take)
 {

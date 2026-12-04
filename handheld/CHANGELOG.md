@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- **The menu says which Kerf this is**: "Kerf 0.5.2" at the right of the title bar of the Start
+  menu and of the settings. The version now lives in `src/version.h` (`build-release.sh` reads it
+  there); to publish an update, raise it in that file.
+
 ## 0.5.2
 
 - **Uses less battery when nothing moves.** Kerf drew and sent 60 full frames a second to the

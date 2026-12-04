@@ -9,6 +9,7 @@
 #include "path_util.h"
 #include "theme.h"
 #include "utf8.h"
+#include "version.h"
 
 namespace kerf::ui
 {
@@ -742,6 +743,10 @@ namespace kerf::ui
         const int x = (kScreenW - w) / 2, y = std::max (20, (kScreenH - h) / 2 - 10);
 
         drawDialog (c, x, y, w, h, m.title);
+
+        // Which Kerf this is, at the right of the title bar (the menu and the settings).
+        const std::string version = std::string ("Kerf ") + kVersion;
+        c.drawText (textRightX (x + w - 12, version, 1), y + 10, version, textDim, 1);
 
         const int listY = y + 34;
         c.setClip (x + 1, listY, w - 2, rows * rowH);

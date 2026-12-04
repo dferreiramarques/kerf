@@ -53,6 +53,7 @@
 #include "sdl_audio_input.h"
 #include "sdl_input.h"
 #include "usb_audio_input.h"
+#include "version.h"
 
 namespace fs = std::filesystem;
 using namespace kerf;
@@ -60,8 +61,6 @@ using namespace kerf::ui;
 
 namespace
 {
-    constexpr const char* kVersion = "0.5.2";
-
     // ------------------------------------------------------------------------------------ log
 
     std::FILE* gLog = nullptr;
