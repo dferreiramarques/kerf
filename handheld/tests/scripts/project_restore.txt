@@ -26,7 +26,7 @@ expect canundo no
 expect project saved
 
 # ------------------------------------------------------------------ the sequencer: the scene, the steps and the settings
-expect tempo 160 0.05
+expect tempo 140 0.05
 expect swing 56
 expect length 14
 expect scene 2

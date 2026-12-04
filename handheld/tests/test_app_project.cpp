@@ -1293,3 +1293,48 @@ KTEST (Updater, up_to_date_offline_and_failed_are_told)
     EXPECT (settingShows (s.canvas, "Failed"));
     EXPECT (! s.app->wantsRestart());
 }
+
+// =========================================================================== tempo on the stick
+
+KTEST (SequencerStick, left_and_right_step_the_tempo_by_a_tenth)
+{
+    TempFolder dir;
+    writeClicks (dir / "clicks.wav");
+    Session s (dir);
+    s.load ("clicks.wav");
+    s.select();                                         // the sequencer page
+    EXPECT (s.app->screen() == Screen::sequencer);
+    auto& seq = s.engine.sequencer();
+    seq.setTempo (120.0f);
+    s.frames (2);
+
+    Pad right;
+    right.usingKeyboard = false;
+    right.lx = 1.0f;
+    Pad left = right;
+    left.lx = -1.0f;
+
+    s.frames (1, right);                                // a push: one step
+    s.frames (2);
+    EXPECT_NEAR (seq.tempo(), 120.1, 1.0e-4);
+    s.frames (1, left);
+    s.frames (1, left);                                 // still held, before the repeat: no more
+    s.frames (2);
+    EXPECT_NEAR (seq.tempo(), 120.0, 1.0e-4);
+
+    s.frames (60, right);                               // held for a second: the push, then 8 repeats from 0.4 s
+    s.frames (2);
+    EXPECT_NEAR (seq.tempo(), 120.9, 0.11);
+
+    // Up/down moves whole BPM and keeps the tenths.
+    seq.setTempo (120.3f);
+    s.frames (2);
+    Pad up;
+    up.usingKeyboard = false;
+    up.ly = -1.0f;
+    s.frames (30, up);                                  // half a second: 10 BPM
+    s.frames (2);
+    const float t = seq.tempo();
+    EXPECT_NEAR (t - std::floor (t), 0.3, 1.0e-4);
+    EXPECT_NEAR (t, 130.3, 1.01);
+}

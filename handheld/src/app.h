@@ -355,6 +355,9 @@ namespace kerf::ui
         int auditionRow_ = -1;
         float auditionTimer_ = 0.0f;                   // a short audition (a step switched on) stops by itself
         float tempoJog_ = 120.0f, swingJog_ = 0.5f;    // un-rounded values while a stick moves them
+        float tempoTenths_ = 0.0f;                      // the tenths kept while up/down moves the whole BPM
+        int tempoStepDir_ = 0;                          // left stick held left (-1) or right (+1): 0.1 BPM steps
+        float tempoStepTimer_ = 0.0f;                   // until the next of those steps
         std::vector<SeqUndo> seqUndo_;
 
         // browser

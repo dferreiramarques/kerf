@@ -1,7 +1,11 @@
 # Changes
 
-## Unreleased
+## 0.5.5
 
+- **Tempo on the left stick, easier to set exactly** (sequencer page): up/down now moves the tempo
+  in whole BPM, half as fast as before (20 BPM a second at full tilt; L2 / R2 still slower /
+  faster) and keeps the tenths; left/right moves it 0.1 BPM per push, and held, keeps stepping
+  after 0.4 s.
 - **Update Kerf from the menu**: Start > Settings... > Update Kerf. A checks the GitHub release
   (the row says Checking..., then Up to date, Offline, Failed or "Get 0.x.y"); A again on "Get
   0.x.y" downloads it, checks its SHA-256, checks that the new program starts, puts it in place

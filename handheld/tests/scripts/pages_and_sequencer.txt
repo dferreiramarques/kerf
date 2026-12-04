@@ -192,16 +192,17 @@ press L1
 expect scene 1
 
 # ------------------------------------------------------------------ tempo and swing are on the sticks
+# Left stick up/down: whole BPM (20 a second at full tilt); left/right: 0.1 BPM steps (see test_app_project).
 expect tempo 120
 expect swing 50
 stick l 0 -1 60
-expect tempo 160 1.5
-stick l 0 1 30
 expect tempo 140 1.5
+stick l 0 1 30
+expect tempo 130 1.5
 hold L2
 stick l 0 -1 60
 release L2
-expect tempo 144 1.5
+expect tempo 132 1.5
 stick r 0 -1 30
 expect swing 56
 stick r 0 1 120

@@ -59,7 +59,7 @@ press Right
 press A
 expect cells 2
 stick l 0 -1 60
-expect tempo 160 1.5
+expect tempo 140 1.5
 stick r 0 -1 30
 expect swing 56
 hold Select

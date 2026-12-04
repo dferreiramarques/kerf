@@ -6,7 +6,7 @@ or from a USB MIDI keyboard, and put them in a 16-step pattern on the sequencer 
 the Record page; Select goes round the pages of the set you are on (record / sample library /
 project library, and slicer / sequencer). It is the handheld version of the Kerf web app (https://kerf.monco.io).
 
-**Version 0.5.3.** New: the Start menu shows the version of Kerf in its title bar. **0.5.2:** Kerf uses less battery when nothing moves (fewer frames a second;
+**Version 0.5.5.** New: Settings > Update Kerf updates Kerf from inside it; the left stick sets the tempo in whole BPM (up/down) and in 0.1 BPM steps (left/right). **0.5.4:** gain and limiter in the Start menu. **0.5.3:** the Start menu shows the version of Kerf in its title bar. **0.5.2:** Kerf uses less battery when nothing moves (fewer frames a second;
 `power_save = 0` in `kerf.cfg` turns it off), and with the autosave on the header says AUTOSAVED
 instead of UNSAVED; not tried on the device yet. **0.5.1:** muOS no longer dims the screen, mutes or sleeps while Kerf plays or
 records, and when the handheld is online `Kerf.sh` updates Kerf from the GitHub release before
@@ -149,7 +149,8 @@ Sequencer page:
 | Y (held) | Hear the slice of the row |
 | B | Play / stop |
 | L1 / R1 | Previous / next scene (it starts with the next loop) |
-| Left stick up/down | Tempo (40 to 300 BPM) |
+| Left stick up/down | Tempo in whole BPM (40 to 300) |
+| Left stick left/right | Tempo in 0.1 BPM steps |
 | Right stick up/down | Swing (50% to 75%) |
 | L2 / R2 (held) | Fine / coarse tempo and swing |
 | Select + Left/Right | Pattern length (1 to 16 steps) |

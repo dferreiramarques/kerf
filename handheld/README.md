@@ -103,7 +103,8 @@ sequencer keeps playing on all of them.
 | Y (held) | 2 (held) | hear the slice of the row |
 | B | Esc | play / stop |
 | L1 / R1 | Q / R | previous / next scene (it starts with the next loop) |
-| Left stick up/down | C / V | tempo, 40 to 300 BPM |
+| Left stick up/down | C / V | tempo in whole BPM (the tenths stay), 40 to 300 BPM |
+| Left stick left/right | | tempo in 0.1 BPM steps (one per push; held, it repeats) |
 | Right stick up/down | `,` / `.` | swing, 50% to 75% |
 | L2 / R2 (held) | Ctrl / Shift | fine (x0.1) / coarse (x4) tempo and swing |
 | Select + Left/Right | 3 + Left/Right | pattern length, 1 to 16 steps |

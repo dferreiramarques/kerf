@@ -250,7 +250,8 @@ Comandos - página SEQUENCER
  Y (premido)           ouvir a slice da linha
  B                     ligar / desligar o sequenciador
  L1 / R1               cena anterior / seguinte (começa quando o padrão voltar ao início)
- Stick esquerdo        cima/baixo: tempo (40 a 300 BPM)
+ Stick esquerdo        cima/baixo: tempo de 1 em 1 BPM (40 a 300 BPM);
+                       esquerda/direita: tempo de 0,1 em 0,1 BPM
  Stick direito         cima/baixo: swing (50% a 75%)
  L2 / R2 (premidos)    tempo e swing mais finos / mais rápidos
  Select + Esq./Dir.    tamanho do padrão (1 a 16 passos)

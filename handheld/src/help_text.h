@@ -68,7 +68,7 @@ namespace kerf::ui
             { "Y",          "hear the row's slice (hold)", HelpTone::normal },
             { "B",          "play / stop",                 HelpTone::normal },
             { "L1 / R1",    "previous / next scene",       HelpTone::normal },
-            { "L-STICK",    "tempo: up = faster",          HelpTone::start },
+            { "L-STICK",    "tempo: up/down 1, L/R 0.1",   HelpTone::start },
             { "R-STICK",    "swing: up = more",            HelpTone::end },
             { "L2 / R2",    "fine / coarse (held)",        HelpTone::dim },
             { "SEL + L/R",  "pattern length",              HelpTone::normal },

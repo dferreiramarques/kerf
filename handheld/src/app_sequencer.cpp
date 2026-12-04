@@ -20,6 +20,9 @@ namespace kerf::ui
         using namespace theme;
         using Seq = kerf::StepSequencer;
 
+        // Left stick left/right: a 0.1 BPM step on the push, then one every kTempoStepInterval after kTempoStepDelay.
+        constexpr float kTempoStepDelay = 0.4f, kTempoStepInterval = 0.08f;
+
         // ---- layout (640 x 480) ----
         constexpr int kMargin = 8;
         constexpr int kStripY = 32, kStripH = 40;              // tempo, swing, length, scenes
@@ -275,7 +278,8 @@ namespace kerf::ui
     }
 
     // Tempo and swing are on the sticks, like the slice handles are on the other page: left stick
-    // up/down = tempo, right stick up/down = swing. L2 / R2 slow them down / speed them up.
+    // up/down = tempo in whole BPM (the tenths stay), left stick left/right = tempo in 0.1 BPM
+    // steps, right stick up/down = swing. L2 / R2 slow the up/down moves down / speed them up.
     void App::seqJog (const Pad& pad, float dt)
     {
         auto& seq = engine_.sequencer();
@@ -289,16 +293,47 @@ namespace kerf::ui
         const float tempoStick = shapeStick (ly, dz);
         const float swingStick = shapeStick (ry, dz);
 
-        if (tempoStick != 0.0f)
+        // Left/right: one 0.1 BPM step on the push, then more while it is held (like a held button).
+        const int stepDir = lx <= -0.5f ? -1 : lx >= 0.5f ? 1 : 0;
+
+        const auto stepTempo = [&seq, stepDir]
         {
-            // Up is negative (the SDL convention): up = faster. The jog value keeps the fraction that
-            // the 0.1 BPM rounding would otherwise swallow when moving slowly.
-            tempoJog_ = std::clamp (tempoJog_ - (float) ((double) tempoStick * 40.0 * mult * (double) dt), Seq::kMinTempo, Seq::kMaxTempo);
-            seq.setTempo (std::round (tempoJog_ * 10.0f) / 10.0f);
+            const float tenths = std::round (seq.tempo() * 10.0f) + (float) stepDir;
+            seq.setTempo (std::clamp (tenths / 10.0f, Seq::kMinTempo, Seq::kMaxTempo));
+        };
+
+        if (stepDir != tempoStepDir_)
+        {
+            tempoStepDir_ = stepDir;
+            tempoStepTimer_ = kTempoStepDelay;
+
+            if (stepDir != 0)
+                stepTempo();
+        }
+        else if (stepDir != 0)
+        {
+            tempoStepTimer_ -= dt;
+
+            for (; tempoStepTimer_ <= 0.0f; tempoStepTimer_ += kTempoStepInterval)
+                stepTempo();
+        }
+
+        if (stepDir != 0)
+        {
+            tempoJog_ = seq.tempo();
+        }
+        else if (tempoStick != 0.0f)
+        {
+            // Up/down: whole BPM, the tenths stay as they were. Up is negative (the SDL convention):
+            // up = faster. The jog value keeps the fraction that the rounding would otherwise
+            // swallow when moving slowly.
+            tempoJog_ = std::clamp (tempoJog_ - (float) ((double) tempoStick * 20.0 * mult * (double) dt), Seq::kMinTempo, Seq::kMaxTempo);
+            seq.setTempo (std::clamp (std::floor (tempoJog_ + 0.001f) + tempoTenths_, Seq::kMinTempo, Seq::kMaxTempo));
         }
         else
         {
             tempoJog_ = seq.tempo();
+            tempoTenths_ = std::round ((seq.tempo() - std::floor (seq.tempo())) * 10.0f) / 10.0f;
         }
 
         if (swingStick != 0.0f)
