@@ -1,8 +1,15 @@
 # Resona changes
 
+## 0.1.2
+
+- **Snapshots**: Start menu > snapshots keeps the whole sound (every parameter and where each node
+  is) in one of eight slots, and puts it back. A loads a slot, X saves the sound in it (Space and 1
+  on a keyboard). Each slot shows its root, scale, engines and whether the arpeggio is on. They are
+  kept as `snapshots/snapshot-<n>.txt` next to the program.
+
 ## 0.1.1
 
-- **The sound no longer stutters on the RG35XX H** (meant to: not yet heard on the device). 0.1.0
+- **The sound no longer stutters on the RG35XX H** (heard on the device: no stutter). 0.1.0
   took 49 % of an A53 core for the audio there, and one callback in a few took 192 % of its time:
   the sound card ran dry. Most of it was the reverb, which did all of its long work in one go
   every 2048 samples. The reverb is now a convolution in three stages (256 / 2048 / 16384) and the

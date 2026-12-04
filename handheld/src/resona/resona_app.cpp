@@ -35,9 +35,9 @@ namespace kerf::resona::app
             { Node::eco, Node::saida }, { Node::deriva, Node::A }, { Node::deriva, Node::B },
         };
 
-        constexpr const char* kMenu[] = { "continue", "settings", "help", "check for updates", "reset the map", "quit" };
-        constexpr int kMenuItems = 6;
-        constexpr int kMenuUpdate = 3;
+        constexpr const char* kMenu[] = { "continue", "settings", "snapshots", "help", "check for updates", "reset the map", "quit" };
+        constexpr int kMenuItems = 7;
+        constexpr int kMenuUpdate = 4;
 
         // the map on the MAP page
         constexpr int kMapX = 8, kMapY = 30, kMapW = 624, kMapH = 334;
@@ -273,12 +273,15 @@ namespace kerf::resona::app
             {
                 helpOpen_ = ! helpOpen_;
                 menuOpen_ = false;
+                snapOpen_ = false;
             }
 
         const bool chord = pad.down[(int) Btn::Select] && pad.down[(int) Btn::Start];
 
         if (helpOpen_)
             updateHelp (pad);
+        else if (snapOpen_)
+            updateSnapshots (pad);
         else if (menuOpen_)
             updateMenu (pad);
         else if (! chord && pad.released[(int) Btn::Start] && ! pad.down[(int) Btn::Select] && pad.held[(int) Btn::Start] < 0.6f)
@@ -481,12 +484,130 @@ namespace kerf::resona::app
             switch (menuRow_)
             {
                 case 1: page_ = Page::setup; break;
-                case 2: helpOpen_ = true; helpPage_ = usingKeyboard_ ? 1 : 0; break;
-                case 4: sound_.map.resetLayout(); say ("the map is reset"); soundChanged(); break;
-                case 5: quit_ = true; break;
+                case 2: openSnapshots(); break;
+                case 3: helpOpen_ = true; helpPage_ = usingKeyboard_ ? 1 : 0; break;
+                case 5: sound_.map.resetLayout(); say ("the map is reset"); soundChanged(); break;
+                case 6: quit_ = true; break;
                 default: break;
             }
         }
+    }
+
+    // -------------------------------------------------------------------------- snapshots
+
+    std::filesystem::path ResonaApp::snapshotFile (int slot) const
+    {
+        if (snapshotFolder_.empty() || slot < 0 || slot >= kSnapshots)
+            return {};
+        return snapshotFolder_ / ("snapshot-" + std::to_string (slot + 1) + ".txt");
+    }
+
+    std::string ResonaApp::snapshotLabel (int slot) const
+    {
+        const auto file = snapshotFile (slot);
+        std::error_code ec;
+        if (file.empty() || ! std::filesystem::is_regular_file (file, ec))
+            return {};
+        const SoundState s = SoundState::load (file);
+        std::string t = std::string (noteName (s.p.root)) + " " + scaleName (s.p.scale) + " \xC2\xB7 "
+                        + engineLabel (s.p.engA) + " + " + engineLabel (s.p.engB);
+        if (s.p.arpOn)
+            t += " \xC2\xB7 arp";
+        return t;
+    }
+
+    bool ResonaApp::saveSnapshot (int slot)
+    {
+        const auto file = snapshotFile (slot);
+        if (file.empty())
+            return false;
+        std::error_code ec;
+        std::filesystem::create_directories (snapshotFolder_, ec);
+        return sound_.save (file);
+    }
+
+    bool ResonaApp::loadSnapshot (int slot)
+    {
+        const auto file = snapshotFile (slot);
+        std::error_code ec;
+        if (file.empty() || ! std::filesystem::is_regular_file (file, ec))
+            return false;
+        sound_ = SoundState::load (file);
+        publish (true);
+        soundChanged();          // and it becomes the sound Resona starts with next time
+        return true;
+    }
+
+    void ResonaApp::openSnapshots()
+    {
+        if (snapshotFolder_.empty())
+        {
+            say ("Snapshots are not kept here", 3.0f);
+            return;
+        }
+        for (int i = 0; i < kSnapshots; ++i)
+            snapLabels_[i] = snapshotLabel (i);
+        snapOpen_ = true;
+    }
+
+    void ResonaApp::updateSnapshots (const Pad& pad)
+    {
+        if (pad.repeated[(int) Btn::Up])
+            snapRow_ = (snapRow_ + kSnapshots - 1) % kSnapshots;
+        if (pad.repeated[(int) Btn::Down])
+            snapRow_ = (snapRow_ + 1) % kSnapshots;
+        const std::string n = std::to_string (snapRow_ + 1);
+
+        if (pad.pressed[(int) Btn::X])
+        {
+            if (saveSnapshot (snapRow_))
+            {
+                snapLabels_[snapRow_] = snapshotLabel (snapRow_);
+                say ("Saved in snapshot " + n);
+            }
+            else
+            {
+                say ("Could not save snapshot " + n, 3.0f);
+            }
+        }
+        else if (pad.pressed[(int) Btn::A])
+        {
+            if (snapLabels_[snapRow_].empty())
+                say ("Snapshot " + n + " is empty: X saves here");
+            else if (loadSnapshot (snapRow_))
+            {
+                say ("Snapshot " + n + " loaded");
+                snapOpen_ = false;
+            }
+            else
+                say ("Could not read snapshot " + n, 3.0f);
+        }
+        else if (pad.pressed[(int) Btn::B] || (pad.released[(int) Btn::Start] && ! pad.down[(int) Btn::Select]))
+        {
+            snapOpen_ = false;
+        }
+    }
+
+    void ResonaApp::drawSnapshots (Canvas& c)
+    {
+        const int w = 520, rowH = 28, h = 64 + kSnapshots * rowH, x = (kScreenW - w) / 2, y = (kScreenH - h) / 2;
+        c.fillRect (0, 0, kScreenW, kScreenH, withAlpha (theme::bg, 170));
+        kerf::ui::drawPanel (c, x, y, w, h, theme::panel, theme::brand);
+        c.drawText (x + 14, y + 12, "SNAPSHOTS", theme::brandHi, 1);
+        for (int i = 0; i < kSnapshots; ++i)
+        {
+            const int ry = y + 32 + i * rowH;
+            const bool sel = i == snapRow_;
+            if (sel)
+                c.fillRect (x + 6, ry - 4, w - 12, rowH - 2, theme::panelHi);
+            c.drawText (x + 18, ry, std::to_string (i + 1), sel ? theme::brandHi : theme::textDim, 2);
+            const bool empty = snapLabels_[i].empty();
+            c.drawText (x + 52, ry + 4, empty ? std::string ("empty") : kerf::ui::elide (snapLabels_[i], 54),
+                        empty ? theme::textFaint : (sel ? theme::text : theme::textDim), 1);
+        }
+        c.drawText (x + 14, y + h - 18,
+                    usingKeyboard_ ? "Space: load   1: save here   Esc: back" : "A: load   X: save here   B: back",
+                    theme::textFaint, 1);
     }
 
     // ---------------------------------------------------------------------------- updates
@@ -599,6 +720,8 @@ namespace kerf::resona::app
         drawToast (c);
         if (menuOpen_)
             drawMenu (c);
+        if (snapOpen_)
+            drawSnapshots (c);
         if (helpOpen_)
             drawHelp (c);
         if (quitHeld_ > 0.0f)

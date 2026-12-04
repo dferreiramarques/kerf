@@ -9,8 +9,8 @@ most others: copy both together to `roms/ports`.
 
 **Play.** D-pad or L1 / R1 pick a node; the left stick moves its two controls; the right stick
 moves the node on the map. L2 / R2 held: fine / coarse. A: input on / off (input) or next engine
-(A, B). X: put the node back. Y: arpeggio. Select: MAP / SETTINGS. Start: menu (help and the
-update check are there). Hold
+(A, B). X: put the node back. Y: arpeggio. Select: MAP / SETTINGS. Start: menu (snapshots, help
+and the update check are there). Hold
 SELECT + START for one second to quit.
 
 **HDMI.** Plug in a TV or projector and the constellation fills it; the controls stay on the
@@ -19,8 +19,8 @@ when you leave them. `stage = off` in `resona.cfg` turns this off.
 
 **Files** (in this folder): `resona.cfg` (settings), `resona-state.txt` (your sound, saved by
 itself), `resona-log.txt` (a line a minute with the audio's share of the CPU), `log.txt`.
-`resona_bench.aarch64` prints how much of one core each part of the sound takes. `update.sh` is
+`snapshots/` (eight saved sounds: Start > snapshots, A loads, X saves). `resona_bench.aarch64` prints how much of one core each part of the sound takes. `update.sh` is
 what "check for updates" in the menu runs.
 
-Version 0.1.1. 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 is meant to fix that and
-has not yet been run on one.
+Version 0.1.2. 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 played there without
+stutter. 0.1.2 adds snapshots and has not yet been run on one.

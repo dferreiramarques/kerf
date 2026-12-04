@@ -223,6 +223,11 @@ stages (256 / 2048 / 16384) with the long two as jobs on a worker thread, collec
 `updater.h` and `portmaster/resona/update.sh` (release tag `resona-muOS`, not published). ctest
 31/31 MSVC, 34/34 GCC and ASan. Not yet run on the device.
 
+**0.1.1 on the device, then 0.1.2 (2026-12-04).** David heard 0.1.1 on the RG35XX H: no stutter.
+Then: save and load customisations; 0.1.2 adds snapshots (Start menu, eight slots, A loads,
+X saves; `snapshots/snapshot-<n>.txt` in resona-state.txt's form). 21 UI tests; ctest 31/31 MSVC,
+34/34 GCC and ASan. Not yet run on the device.
+
 ## Tools
 
 - Windows: Visual Studio 18 (MSVC) + CMake 4 build everything headless. SDL2 2.30.11 MinGW devel

@@ -529,6 +529,7 @@ namespace
 
         ResonaApp app (*engine, fifo, settings, sound, scriptText.empty() ? stateFile : fs::path(), scriptText.empty() ? configFile : fs::path());
         app.setLogger ([] (const std::string& line) { logText (line); });
+        app.setSnapshotFolder (baseDir / "snapshots");
         // Start menu > check for updates runs the package's update.sh (only where there is one: the
         // handheld package). Resona.sh says where it is, so the updater can replace it too.
         if (scriptText.empty())

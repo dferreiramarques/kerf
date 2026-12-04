@@ -322,8 +322,8 @@ KTEST (ResonaApp, MenuHelpAndQuit)
     Rig r;
     r.press (Btn::Start);
     EXPECT (r.app->menuOpen());
-    r.press (Btn::Down);
-    r.press (Btn::Down);
+    for (int i = 0; i < 3; ++i)
+        r.press (Btn::Down);
     r.press (Btn::A);                          // help
     EXPECT (! r.app->menuOpen());
     EXPECT (r.app->helpOpen());
@@ -331,7 +331,7 @@ KTEST (ResonaApp, MenuHelpAndQuit)
     EXPECT (! r.app->helpOpen());
 
     r.press (Btn::Start);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
         r.press (Btn::Down);
     EXPECT (! r.app->wantsQuit());
     r.press (Btn::A);                          // quit
@@ -352,7 +352,7 @@ KTEST (ResonaApp, UpdateCheckFromTheMenu)
     // no updater (anything but the handheld package): the item says so and nothing runs
     Rig r;
     r.press (Btn::Start);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 4; ++i)
         r.press (Btn::Down);
     EXPECT_TEXT (r.app->updateLabel(), "check for updates");
     r.press (Btn::A);
@@ -371,7 +371,7 @@ KTEST (ResonaApp, UpdateCheckFromTheMenu)
         return res;
     });
     u.press (Btn::Start);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 4; ++i)
         u.press (Btn::Down);
     u.press (Btn::A);                          // check
     u.app->waitForUpdate();
@@ -384,6 +384,62 @@ KTEST (ResonaApp, UpdateCheckFromTheMenu)
     u.press (Btn::A);                          // nothing more to run
     EXPECT_EQ ((int) asked.size(), 2);
     EXPECT (u.app->menuOpen());
+}
+
+KTEST (ResonaApp, SnapshotsSaveAndLoadTheSound)
+{
+    const auto dir = std::filesystem::temp_directory_path() / "resona-snapshot-test";
+    std::error_code ec;
+    std::filesystem::remove_all (dir, ec);
+
+    Rig r;
+    // without a folder the item says so
+    r.press (Btn::Start);
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    r.press (Btn::A);
+    EXPECT (! r.app->snapshotsOpen());
+    EXPECT_TEXT (r.app->toast(), "Snapshots are not kept here");
+
+    r.app->setSnapshotFolder (dir);
+    r.press (Btn::Start);
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    r.press (Btn::A);
+    EXPECT (r.app->snapshotsOpen());
+    EXPECT (r.app->snapshotLabel (1).empty());
+    r.press (Btn::A);                          // slot 1 is empty: nothing happens
+    EXPECT (r.app->snapshotsOpen());
+    EXPECT_TEXT (r.app->toast(), "Snapshot 1 is empty: X saves here");
+
+    // keep the sound in slot 2, with the node room moved
+    r.press (Btn::B);
+    r.press (Btn::Select);
+    r.press (Btn::Right);                      // scale: minor -> harm. minor
+    r.press (Btn::Select);
+    const Scale kept = r.app->params().scale;
+    const auto roomKept = r.app->map().position (Node::sala);
+    r.press (Btn::Start);
+    r.press (Btn::Down);
+    r.press (Btn::Down);
+    r.press (Btn::A);
+    r.press (Btn::Down);
+    r.press (Btn::X);
+    EXPECT_TEXT (r.app->toast(), "Saved in snapshot 2");
+    EXPECT (std::filesystem::is_regular_file (dir / "snapshot-2.txt"));
+    EXPECT (r.app->snapshotLabel (1).find ("harm. minor") != std::string::npos);
+
+    // change things, then load slot 2 back
+    r.press (Btn::B);
+    r.press (Btn::Select);
+    r.press (Btn::Right);
+    r.press (Btn::Select);
+    EXPECT (r.app->params().scale != kept);
+    EXPECT (r.app->loadSnapshot (1));
+    EXPECT (r.app->params().scale == kept);
+    EXPECT (r.app->map().position (Node::sala) == roomKept);
+    EXPECT (! r.app->loadSnapshot (5));        // empty
+    std::filesystem::remove_all (dir, ec);
 }
 
 KTEST (ResonaApp, StateReachesTheEngine)

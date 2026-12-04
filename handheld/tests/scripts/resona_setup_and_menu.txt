@@ -29,6 +29,7 @@ expect page setup
 press start
 press down
 press down
+press down
 press a
 expect help open
 press right

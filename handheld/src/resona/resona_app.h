@@ -4,7 +4,7 @@
 //  - MAP: the constellation. One node is selected (D-pad / L1 R1); the left stick moves its XY
 //    pad (its two parameters), the right stick moves the node on the map (distances are times).
 //  - SETTINGS: the harmony, the engines, the arpeggio and the input.
-// plus the Start menu (with the update check) and the controls help. Like Kerf's App it never touches SDL: it reads a Pad,
+// plus the Start menu (with the snapshots and the update check) and the controls help. Like Kerf's App it never touches SDL: it reads a Pad,
 // draws into a Canvas and talks to the engine through its lock-free state mailbox, so the same
 // code runs in the program, in resona_headless and in the tests.
 
@@ -33,6 +33,10 @@ namespace kerf::resona::app
     enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, resetMap, count };
     constexpr int kSetupRows = (int) SetupRow::count;
 
+    // Snapshots: the whole sound (every parameter and the place of each node) kept in a slot, as
+    // snapshots/snapshot-<n>.txt next to the program, in resona-state.txt's form.
+    constexpr int kSnapshots = 8;
+
     class ResonaApp
     {
     public:
@@ -55,6 +59,15 @@ namespace kerf::resona::app
         // What the menu's update item reads now.
         std::string updateLabel() const;
 
+        // Where the snapshots are kept (empty: snapshots cannot be saved, the item says so).
+        void setSnapshotFolder (std::filesystem::path folder) { snapshotFolder_ = std::move (folder); }
+        std::filesystem::path snapshotFile (int slot) const;
+        // Keeps the sound in `slot` (0 .. kSnapshots - 1) / puts the one kept there back.
+        bool saveSnapshot (int slot);
+        bool loadSnapshot (int slot);
+        // What a slot holds, in a few words ("" when it is empty).
+        std::string snapshotLabel (int slot) const;
+
         void update (const kerf::ui::Pad& pad, float dt);
         void draw (kerf::ui::Canvas& c);
 
@@ -75,6 +88,8 @@ namespace kerf::resona::app
         int setupRow() const noexcept { return setupRow_; }
         bool menuOpen() const noexcept { return menuOpen_; }
         bool helpOpen() const noexcept { return helpOpen_; }
+        bool snapshotsOpen() const noexcept { return snapOpen_; }
+        int snapshotRow() const noexcept { return snapRow_; }
         const std::string& toast() const noexcept { return toast_; }
         const Params& params() const noexcept { return sound_.p; }
         const Constellation& map() const noexcept { return sound_.map; }
@@ -91,6 +106,8 @@ namespace kerf::resona::app
         void updateSetup (const kerf::ui::Pad& pad);
         void updateMenu (const kerf::ui::Pad& pad);
         void updateHelp (const kerf::ui::Pad& pad);
+        void updateSnapshots (const kerf::ui::Pad& pad);
+        void openSnapshots();
         void changeSetup (int row, int delta);
         void pressSetup (int row);
         void publish (bool force);
@@ -105,6 +122,7 @@ namespace kerf::resona::app
         void drawSetup (kerf::ui::Canvas& c);
         void drawMenu (kerf::ui::Canvas& c);
         void drawHelp (kerf::ui::Canvas& c);
+        void drawSnapshots (kerf::ui::Canvas& c);
         void drawToast (kerf::ui::Canvas& c);
         std::string setupValue (int row) const;
 
@@ -126,6 +144,10 @@ namespace kerf::resona::app
         int menuRow_ = 0;
         bool helpOpen_ = false;
         int helpPage_ = 0;
+        bool snapOpen_ = false;
+        int snapRow_ = 0;
+        std::string snapLabels_[kSnapshots];
+        std::filesystem::path snapshotFolder_;
         bool usingKeyboard_ = false;
         bool quit_ = false;
         float quitHeld_ = 0.0f;

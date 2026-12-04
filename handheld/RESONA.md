@@ -4,10 +4,10 @@ Resona is an ambient resynthesis instrument: it listens to a microphone and answ
 arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
 such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
 It is a program of its own, next to Kerf: its own launcher, package, settings and version
-(0.1.1). Kerf itself is not changed by it.
+(0.1.2). Kerf itself is not changed by it.
 
-**0.1.0 ran on an RG35XX H and stuttered; 0.1.1 is the fix, and has not been run on the device
-yet.** See "What has been tested".
+**0.1.0 ran on an RG35XX H and stuttered; 0.1.1 played there without stutter. 0.1.2 (snapshots)
+has not been run on the device yet.** See "What has been tested".
 
 Without a microphone Resona listens to a hum of its own (the internal seed), so it always sounds.
 
@@ -34,9 +34,9 @@ The packages:
 
     SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
 
-gives `dist/Resona-handheld-0.1.1-windows-x64.zip` and
-`dist/Resona-handheld-0.1.1-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
-and `dist/SHA256SUMS-resona-0.1.1.txt`.
+gives `dist/Resona-handheld-0.1.2-windows-x64.zip` and
+`dist/Resona-handheld-0.1.2-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
+and `dist/SHA256SUMS-resona-0.1.2.txt`.
 
 ## Controls
 
@@ -53,7 +53,7 @@ The keyboard is Kerf's, so both programs feel the same on a PC.
 | Y | 2 | arpeggio on / off |
 | Select | 3 | MAP / SETTINGS page |
 | B | Esc | back / close |
-| Start | Tab | menu: continue, settings, help, check for updates, reset the map, quit |
+| Start | Tab | menu: continue, settings, snapshots, help, check for updates, reset the map, quit |
 | Select + Start held 1 s | 3 + Tab | quit |
 | | F1 / F11 | help / fullscreen |
 
@@ -96,10 +96,20 @@ again. Without any input, or with entrada off, the internal seed plays.
 
 Next to the program: `resona.cfg` (audio buffer and rate, `usb_audio`, the input and its
 channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, `stage`,
-`panel_seconds`, the pad's axes and buttons), `resona-state.txt` (the sound: every parameter and the place of each
+`panel_seconds`, the pad's axes and buttons), `snapshots/` (the eight snapshots), `resona-state.txt` (the sound: every parameter and the place of each
 node, saved a second after a change and on quitting) and `resona-log.txt` (start-up, audio, and a line
 at 10 s and then every minute with the audio's share of one core, its worst block, the reverb
 thread's share, and how often the input ran short or over; the screens found, where the stage went and its share of a core). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.
+
+## Snapshots
+
+Start menu > snapshots: eight slots, each holding a whole sound (every parameter and the place of
+each node, as `resona-state.txt` does). A (Space) loads the slot and closes the list; X (1) saves
+the sound as it is now in the slot, over what was there; B (Esc) goes back. A slot reads its root,
+scale and engines ("D minor · pad + drops · arp"). They are files, `snapshots/snapshot-1.txt` to
+`snapshot-8.txt` next to the program, so they can be copied to and from a PC. A loaded snapshot also
+becomes the sound Resona starts with next time. The settings (`resona.cfg`: the input, the pad) are
+not part of a snapshot.
 
 ## Updates
 
@@ -146,8 +156,9 @@ of a core, the whole engine 33.3 % at the defaults and 46.1 % in the heaviest se
 10 times the PC's figures. The reverb did all of its long work in one block of four, which made
 the worst block. Pad, sticks, HDMI and a microphone were not reported on.
 
-**0.1.1** reworks the reverb for this (three stages, the long two on a thread of their own). It has
-**not been run on the device yet**: the log's minute line and `resona_bench` there will tell.
+**0.1.1** reworks the reverb for this (three stages, the long two on a thread of their own). On the
+device it played without stutter (heard by David; its log has not been read yet). **0.1.2**
+(snapshots) has not been run on the device.
 
 Everything below ran on a Windows 11 PC (Ryzen 5 4600H) and in WSL (Debian) on it.
 
@@ -158,8 +169,9 @@ Everything below ran on a Windows 11 PC (Ryzen 5 4600H) and in WSL (Debian) on i
   thread giving the same output to the bit), the engines, the harmony and pitch detector, that
   rendering never allocates, that the output does not depend on the host's buffer size, and that
   Resona sounds without a microphone.
-- Program: 20 interface tests (252 checks; one walks the update check with a pretend updater) and
-  5 scripted sessions (the nodes, the setup page and
+- Program: 21 interface tests (one walks the update check with a pretend updater, one saves a
+  snapshot, changes the sound and loads it back, to the scale and the nodes' places) and 5 scripted
+  sessions (the nodes, the setup page and
   menu, the seed without an input, listening to a pretend input, the stage), green with MSVC, GCC 14 and GCC
   ASan + UBSan.
 - The Windows package made by `build-resona-release.sh` (Zig) ran on the PC with real audio
@@ -173,7 +185,8 @@ Everything below ran on a Windows 11 PC (Ryzen 5 4600H) and in WSL (Debian) on i
   a newer version, and a whole install from a pretend release made with the real `Resona.sh` (the
   settings stayed, the old program was kept, the launcher was replaced). It has not talked to
   GitHub, and no release exists for it to find.
-- The English screens were looked at in screenshots (map, settings, menu, help): every line fits.
+- The English screens were looked at in screenshots (map, settings, menu, help, snapshots): every
+  line fits.
 - The external screen: the stage's rules (where it goes for one or two screens, the panel's size
   and fading) have unit tests, the stage itself has tests (each node lit where it is, the same
   picture twice from the same seed) and a scripted session that uses the controls while it is

@@ -3,13 +3,14 @@
 // WAV file) at a fixed 60 frames per second, so the program can be tested and looked at anywhere.
 //
 //   resona_headless --script test.txt [--audio-out out.wav] [--fake-input] [--seed N]
-//                   [--state resona-state.txt] [--frames-max N] [--stage WxH]
+//                   [--state resona-state.txt] [--frames-max N] [--stage WxH] [--snapshots DIR]
 //
 // --fake-input pretends Kerf's four test inputs (a USB microphone that sings a tone, a silent
 // receiver, a 12-channel mixer and a broken one). Without it there is no input and Resona listens
 // to its seed. Nothing is saved: the settings and the state are the defaults unless --state names
 // a state file to start from (it is read, never written). --stage draws the external screen's
 // picture too, for a screen of that size (e.g. 1920x1080), so scripts can use stageshot.
+// --snapshots gives the snapshots a folder (they are written there; without it they cannot be saved).
 
 #include <cmath>
 #include <cstdio>
@@ -39,7 +40,7 @@ using kerf::ui::PadTracker;
 
 int main (int argc, char** argv)
 {
-    std::string scriptPath, audioOut, statePath;
+    std::string scriptPath, audioOut, statePath, snapshotDir;
     int stageW = 0, stageH = 0;
     bool fakeInput = false;
     uint32_t seed = 1;
@@ -55,6 +56,7 @@ int main (int argc, char** argv)
         else if (a == "--fake-input") fakeInput = true;
         else if (a == "--seed") seed = (uint32_t) std::strtoul (next().c_str(), nullptr, 10);
         else if (a == "--state") statePath = next();
+        else if (a == "--snapshots") snapshotDir = next();
         else if (a == "--frames-max") maxFrames = std::atol (next().c_str());
         else if (a == "--stage")
         {
@@ -68,7 +70,7 @@ int main (int argc, char** argv)
 
     if (scriptPath.empty())
     {
-        std::fprintf (stderr, "usage: resona_headless --script file [--audio-out out.wav] [--fake-input] [--seed N] [--state file] [--frames-max N] [--stage WxH]\n");
+        std::fprintf (stderr, "usage: resona_headless --script file [--audio-out out.wav] [--fake-input] [--seed N] [--state file] [--frames-max N] [--stage WxH] [--snapshots DIR]\n");
         return 2;
     }
 
@@ -97,6 +99,8 @@ int main (int argc, char** argv)
 
     ResonaApp app (*engine, fifo, settings, sound, {}, {});
     app.setInputHub (fakeInput ? &inputs : nullptr);
+    if (! snapshotDir.empty())
+        app.setSnapshotFolder (kerf::pathFromUtf8 (snapshotDir));
 
     std::deque<float> peaks;       // the output's peak in each of the last 60 frames
     ResonaScript runner (app, [&] {

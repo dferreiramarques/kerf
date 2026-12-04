@@ -29,7 +29,7 @@ namespace kerf::resona::app
             { "D-PAD",      "up/down row, l/r change",     HelpTone::normal },
             { "A",          "turn a degree on / off",      HelpTone::normal },
             { "B",          "close / back",                HelpTone::normal },
-            { "START",      "menu (help, updates, quit)",  HelpTone::normal },
+            { "START",      "menu: snapshots, help...",    HelpTone::normal },
             { "SEL+START",  "held 1 s: quit",              HelpTone::normal },
         };
 
@@ -47,7 +47,7 @@ namespace kerf::resona::app
             { "Arrows",     "up/down row, l/r change",     HelpTone::normal },
             { "Space",      "turn a degree on / off",      HelpTone::normal },
             { "Esc",        "close / back",                HelpTone::normal },
-            { "Tab",        "menu (F1 this help)",         HelpTone::normal },
+            { "Tab",        "menu: snapshots, help (F1)",  HelpTone::normal },
             { "F11",        "fullscreen on / off",         HelpTone::normal },
         };
 
