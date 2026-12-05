@@ -12,6 +12,7 @@
 #include <functional>
 #include <future>
 #include <string>
+#include <vector>
 
 #include "audio_input.h"
 #include "canvas.h"
@@ -30,7 +31,7 @@ namespace kerf::resona::app
     enum class Page { nodes, setup };
 
     // The rows of the SETTINGS page.
-    enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, stageHue, stageSat, resetMap, count };
+    enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, audioOut, stageHue, stageSat, resetMap, count };
     constexpr int kSetupRows = (int) SetupRow::count;
 
     // Snapshots: the whole sound (every parameter and the place of each node) kept in a slot, as
@@ -58,6 +59,12 @@ namespace kerf::resona::app
         void waitForUpdate();
         // What the menu's update item reads now.
         std::string updateLabel() const;
+
+        // The sound outputs the host found, and the one playing now (for the SETTINGS page's
+        // "sound out" row). When the row changes settings().audioOut, takeAudioOutChange() is true
+        // once and the host opens the output again.
+        void setAudioOutputs (std::vector<std::string> names, std::string playing);
+        bool takeAudioOutChange() noexcept { const bool c = audioOutChanged_; audioOutChanged_ = false; return c; }
 
         // Where the snapshots are kept (empty: snapshots cannot be saved, the item says so).
         void setSnapshotFolder (std::filesystem::path folder) { snapshotFolder_ = std::move (folder); }
@@ -149,6 +156,9 @@ namespace kerf::resona::app
         int snapRow_ = 0;
         std::string snapLabels_[kSnapshots];
         std::filesystem::path snapshotFolder_;
+        std::vector<std::string> audioOutputs_;
+        std::string audioPlaying_;
+        bool audioOutChanged_ = false;
         bool usingKeyboard_ = false;
         bool quit_ = false;
         float quitHeld_ = 0.0f;

@@ -16,6 +16,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -180,6 +181,47 @@ namespace
             if (permille > link->worstPermille.load (std::memory_order_relaxed))
                 link->worstPermille.store (permille, std::memory_order_relaxed);
         }
+    }
+
+    // The sound outputs SDL lists (on muOS: ALSA's), by name.
+    std::vector<std::string> audioOutputs()
+    {
+        std::vector<std::string> names;
+        const int n = SDL_GetNumAudioDevices (0);
+        for (int i = 0; i < n; ++i)
+            if (const char* name = SDL_GetAudioDeviceName (i, 0))
+                names.emplace_back (name);
+        return names;
+    }
+
+    bool containsWord (std::string text, const char* word)
+    {
+        for (auto& ch : text)
+            ch = (char) std::tolower ((unsigned char) ch);
+        return text.find (word) != std::string::npos;
+    }
+
+    // Which output `want` (resona.cfg's audio_out) means: "" for the system's default. "auto" takes a
+    // USB output if there is one, else the first that does not say HDMI (muOS's HDMI sound is
+    // distorted on the RG35XX H), else the default.
+    std::string pickOutput (const std::string& want, const std::vector<std::string>& outs)
+    {
+        if (want == "default")
+            return {};
+        if (want != "auto")
+        {
+            for (const auto& o : outs)
+                if (o == want)
+                    return o;
+            return {};      // not there now (unplugged): the default
+        }
+        for (const auto& o : outs)
+            if (containsWord (o, "usb") && ! containsWord (o, "hdmi"))
+                return o;
+        for (const auto& o : outs)
+            if (! containsWord (o, "hdmi"))
+                return o;
+        return {};
     }
 
     struct AudioDevice
@@ -453,6 +495,7 @@ namespace
         AudioDevice audio;
         audio.rate = settings.audioRate;
         audio.frames = settings.audioBuffer;
+        std::string audioOutName;           // the output playing ("" = the system's default)
 
         if (! opt.noAudio)
         {
@@ -460,6 +503,13 @@ namespace
                 logLine ("audio: cannot start the audio system: %s", SDL_GetError());
             else
             {
+                const auto outs = audioOutputs();
+                std::string listed;
+                for (size_t i = 0; i < outs.size(); ++i)
+                    listed += (i > 0 ? " | " : "") + outs[i];
+                logLine ("audio: outputs: %s", listed.empty() ? "(none listed)" : listed.c_str());
+                audioOutName = pickOutput (settings.audioOut, outs);
+
                 SDL_AudioSpec want, have;
                 SDL_zero (want);
                 SDL_zero (have);
@@ -469,7 +519,14 @@ namespace
                 want.samples = (Uint16) settings.audioBuffer;
                 want.callback = audioCallback;
                 want.userdata = &link;
-                audio.id = SDL_OpenAudioDevice (nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
+                audio.id = SDL_OpenAudioDevice (audioOutName.empty() ? nullptr : audioOutName.c_str(), 0, &want, &have,
+                                                SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
+                if (audio.id == 0 && ! audioOutName.empty())
+                {
+                    logLine ("audio: cannot open %s (%s): the system's default instead", audioOutName.c_str(), SDL_GetError());
+                    audioOutName.clear();
+                    audio.id = SDL_OpenAudioDevice (nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
+                }
                 if (audio.id == 0)
                     logLine ("audio: cannot open the sound device: %s", SDL_GetError());
                 else
@@ -477,8 +534,8 @@ namespace
                     audio.rate = have.freq;
                     audio.frames = have.samples;
                     link.ticksPerFrame = (double) SDL_GetPerformanceFrequency() / (double) have.freq;
-                    logLine ("audio: driver %s, %d Hz, %d frames per block", SDL_GetCurrentAudioDriver() != nullptr ? SDL_GetCurrentAudioDriver() : "?",
-                             have.freq, (int) have.samples);
+                    logLine ("audio: driver %s, to %s, %d Hz, %d frames per block", SDL_GetCurrentAudioDriver() != nullptr ? SDL_GetCurrentAudioDriver() : "?",
+                             audioOutName.empty() ? "the system's default" : audioOutName.c_str(), have.freq, (int) have.samples);
                 }
             }
         }
@@ -530,6 +587,8 @@ namespace
         ResonaApp app (*engine, fifo, settings, sound, scriptText.empty() ? stateFile : fs::path(), scriptText.empty() ? configFile : fs::path());
         app.setLogger ([] (const std::string& line) { logText (line); });
         app.setSnapshotFolder (baseDir / "snapshots");
+        if (audio.id != 0)
+            app.setAudioOutputs (audioOutputs(), audioOutName.empty() ? std::string ("default") : audioOutName);
         // Start menu > check for updates runs the package's update.sh (only where there is one: the
         // handheld package). Resona.sh says where it is, so the updater can replace it too.
         if (scriptText.empty())
@@ -622,6 +681,33 @@ namespace
 
             const Pad pad = tracker.frame (dt);
             app.update (pad, dt);
+
+            // SETTINGS > sound out: the sound goes on from another output, at the same rate (SDL
+            // converts if the output wants another), so the engine is not touched.
+            if (app.takeAudioOutChange() && audio.id != 0)
+            {
+                const auto outs = audioOutputs();
+                const std::string name = pickOutput (app.settings().audioOut, outs);
+                SDL_AudioSpec want, have;
+                SDL_zero (want);
+                SDL_zero (have);
+                want.freq = audio.rate;
+                want.format = AUDIO_F32SYS;
+                want.channels = 2;
+                want.samples = (Uint16) audio.frames;
+                want.callback = audioCallback;
+                want.userdata = &link;
+                SDL_CloseAudioDevice (audio.id);
+                audio.id = SDL_OpenAudioDevice (name.empty() ? nullptr : name.c_str(), 0, &want, &have, 0);
+                if (audio.id == 0 && ! name.empty())
+                    audio.id = SDL_OpenAudioDevice (nullptr, 0, &want, &have, 0);
+                audioOutName = audio.id != 0 && ! name.empty() ? name : std::string();
+                if (audio.id != 0)
+                    SDL_PauseAudioDevice (audio.id, 0);
+                logLine ("audio: now to %s (%s)", audioOutName.empty() ? "the system's default" : audioOutName.c_str(),
+                         audio.id != 0 ? "playing" : SDL_GetError());
+                app.setAudioOutputs (outs, audioOutName.empty() ? std::string ("default") : audioOutName);
+            }
             lastPeak = engine->status().outPeak.load (std::memory_order_relaxed);
             app.draw (canvas);
             if (runner)

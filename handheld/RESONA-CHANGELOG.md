@@ -1,5 +1,14 @@
 # Resona changes
 
+## 0.1.4
+
+- **Where the sound goes**: a "sound out" row on the SETTINGS page and `audio_out` in
+  `resona.cfg`. "auto" (the default) plays on a USB output if there is one, else on the first
+  output whose name does not say HDMI, else on the system's default; "system default" leaves it to
+  muOS (HDMI too); the other choices are the outputs SDL lists, by name. Changing it moves the
+  sound at once, the engine keeps playing. The log lists the outputs found and the one used.
+  Not yet tried on the device: if muOS gives SDL only one output, "auto" can only take that one.
+
 ## 0.1.3
 
 - **The aurora's colours**: two rows on the SETTINGS page, "aurora hue" (turns the stage's colours

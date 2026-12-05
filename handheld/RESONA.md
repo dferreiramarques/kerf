@@ -4,7 +4,7 @@ Resona is an ambient resynthesis instrument: it listens to a microphone and answ
 arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
 such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
 It is a program of its own, next to Kerf: its own launcher, package, settings and version
-(0.1.3). Kerf itself is not changed by it.
+(0.1.4). Kerf itself is not changed by it.
 
 **0.1.0 ran on an RG35XX H and stuttered; 0.1.1 played there without stutter. 0.1.2 (snapshots)
 has not been run on the device yet.** See "What has been tested".
@@ -34,9 +34,9 @@ The packages:
 
     SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
 
-gives `dist/Resona-handheld-0.1.3-windows-x64.zip` and
-`dist/Resona-handheld-0.1.3-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
-and `dist/SHA256SUMS-resona-0.1.3.txt`.
+gives `dist/Resona-handheld-0.1.4-windows-x64.zip` and
+`dist/Resona-handheld-0.1.4-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
+and `dist/SHA256SUMS-resona-0.1.4.txt`.
 
 ## Controls
 
@@ -85,8 +85,9 @@ wheel and make them stronger or greyer (`stage_hue`, `stage_saturation` in `reso
 **On the RG35XX H with muOS** (seen with 0.1.2): with HDMI on, muOS turns the handheld's screen
 off and gives programs one 1280x720 screen, so Resona shows the stage full screen with the
 controls in the corner panel. Two screens at once (the synth on the handheld, only the lights on
-the TV) would need muOS to drive both; it does not. muOS's HDMI sound was heard distorted, in
-muOS's own menus too.
+the TV) would need muOS to drive both; it does not (its `script/device/hdmi.sh` switches the one
+display engine to the TV and mirrors). muOS's HDMI sound was heard distorted, in muOS's own menus
+too; the SETTINGS page's "sound out" (`audio_out`) keeps Resona's sound off HDMI unless chosen.
 
 `stage = auto` in `resona.cfg` does all this; `stage = off` never shows it; `stage = window` (or
 `--stage window`) opens it in a second window on a PC. On a PC, `--fullscreen` on a big monitor is

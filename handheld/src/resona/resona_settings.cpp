@@ -116,6 +116,7 @@ namespace kerf::resona::app
         o << "# Resona settings. Edit while the program is closed. The sound itself is in resona-state.txt.\n";
         o << "audio_buffer = " << audioBuffer << "   # frames per audio block\n";
         o << "audio_rate = " << audioRate << "   # 48000, 44100 or 32000\n";
+        o << "audio_out = " << audioOut << "\n";
         o << "usb_audio = " << (usbAudio ? 1 : 0) << "   # 1 = read USB microphones that the system has no driver for\n";
         o << "input = " << input << "\n";
         o << "input_channels = " << channels << "\n";
@@ -143,12 +144,13 @@ namespace kerf::resona::app
     Settings Settings::parse (const std::string& text)
     {
         Settings s;
-        eachLine (text, { "input", "input_channels" }, [&] (const std::string& key, const std::string& value) {
+        eachLine (text, { "input", "input_channels", "audio_out" }, [&] (const std::string& key, const std::string& value) {
             int i; float f; bool b;
             if (key == "audio_buffer" && parseInt (value, i)) s.audioBuffer = i;
             else if (key == "audio_rate" && parseInt (value, i)) s.audioRate = i;
             else if (key == "usb_audio" && parseBool (value, b)) s.usbAudio = b;
             else if (key == "input") s.input = value;
+            else if (key == "audio_out") s.audioOut = value.empty() ? std::string ("auto") : value;
             else if (key == "input_channels") s.channels = value;
             else if (key == "swap_ab" && parseBool (value, b)) s.swapAB = b;
             else if (key == "swap_xy" && parseBool (value, b)) s.swapXY = b;

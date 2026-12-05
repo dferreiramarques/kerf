@@ -124,7 +124,7 @@ namespace kerf::resona::app
         const char* rowLabel (int row)
         {
             static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "engine A", "engine B", "arpeggio", "degrees",
-                                                             "octaves", "pattern", "arp volume", "input", "channels", "aurora hue", "aurora colour",
+                                                             "octaves", "pattern", "arp volume", "input", "channels", "sound out", "aurora hue", "aurora colour",
                                                              "reset the map" };
             return labels[std::clamp (row, 0, kSetupRows - 1)];
         }
@@ -427,6 +427,20 @@ namespace kerf::resona::app
             case SetupRow::arpVol: p.arpVol = std::clamp (std::round ((p.arpVol + 0.05f * (float) delta) * 20.0f) / 20.0f, 0.0f, 1.0f); break;
             case SetupRow::input: listener_.chooseSource (delta); return;
             case SetupRow::channels: listener_.chooseChannels (delta); soundChanged(); return;
+            case SetupRow::audioOut:
+            {
+                // auto, the system's default, then each output by name
+                std::vector<std::string> choices { "auto", "default" };
+                choices.insert (choices.end(), audioOutputs_.begin(), audioOutputs_.end());
+                int at = 0;
+                for (int i = 0; i < (int) choices.size(); ++i)
+                    if (choices[(size_t) i] == settings_.audioOut)
+                        at = i;
+                const int n = (int) choices.size();
+                settings_.audioOut = choices[(size_t) (((at + delta) % n + n) % n)];
+                audioOutChanged_ = true;
+                break;
+            }
             case SetupRow::stageHue:
                 settings_.stageHue = std::clamp (settings_.stageHue + 10 * delta, -180, 180);
                 break;
@@ -501,6 +515,12 @@ namespace kerf::resona::app
     }
 
     // -------------------------------------------------------------------------- snapshots
+
+    void ResonaApp::setAudioOutputs (std::vector<std::string> names, std::string playing)
+    {
+        audioOutputs_ = std::move (names);
+        audioPlaying_ = std::move (playing);
+    }
 
     std::filesystem::path ResonaApp::snapshotFile (int slot) const
     {
@@ -959,6 +979,12 @@ namespace kerf::resona::app
                 return settings_.stageHue == 0 ? std::string ("as made")
                                                : (settings_.stageHue > 0 ? "+" : "") + std::to_string (settings_.stageHue) + "\xC2\xB0";
             case SetupRow::stageSat: return std::to_string (settings_.stageSaturation) + "%";
+            case SetupRow::audioOut:
+                if (settings_.audioOut == "auto")
+                    return audioPlaying_.empty() ? std::string ("auto (not HDMI)") : "auto: " + audioPlaying_;
+                if (settings_.audioOut == "default")
+                    return "system default";
+                return settings_.audioOut;
             case SetupRow::resetMap: return "A";
             case SetupRow::count: break;
         }

@@ -24,6 +24,9 @@ namespace kerf::resona::app
         // sound
         int audioBuffer = 512;       // frames per audio callback
         int audioRate = 48000;       // Resona's rate; the device may give another, the engine follows
+        // where the sound goes: "auto" (a USB output if there is one, else the first that is not
+        // HDMI, else the system's), "default" (the system's choice, HDMI too), or an output's name
+        std::string audioOut = "auto";
 
         // controls (the same meaning as in kerf.cfg)
         bool swapAB = false, swapXY = false;

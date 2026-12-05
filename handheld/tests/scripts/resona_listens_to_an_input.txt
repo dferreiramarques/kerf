@@ -12,6 +12,7 @@ press up
 press up
 press up
 press up
+press up
 expect row 12
 expect channels mix 1+2
 press right
