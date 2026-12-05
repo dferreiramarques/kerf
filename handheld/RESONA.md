@@ -95,10 +95,11 @@ SETTINGS > "screens" set to "TV + handheld" (`stage = dual`, from the next start
 muOS does not: the controls on the handheld's screen while the TV shows only the stage. It reaches
 the handheld's screen the way muOS's mirror does (`src/resona/lcd_out.h`): the display driver's
 second screen switched on, a layer there that reads a buffer of its own (from the kernel's ION
-allocator), the controls copied into it each frame; the TV's framebuffer is not touched. Not yet
-seen working on a device (0.1.5's way, a part of the framebuffer, made the TV flicker: see the
-changelog); the log says how far it got ("two screens: ..."), and anything that fails leaves the
-controls on the TV.
+allocator), the controls copied into it each frame; the TV's framebuffer is not touched. Seen
+working on the RG35XX H (muOS 2606.0, mirror off) with 0.1.6: the synth on the handheld, the stage
+on the TV, the sound on the handheld's output. (0.1.5's way, a part of the framebuffer, made the
+TV flicker: see the changelog.) The log says how far it got ("two screens: ..."), and anything
+that fails leaves the controls on the TV.
 
 `stage = auto` in `resona.cfg` does all this; `stage = off` never shows it; `stage = window` (or
 `--stage window`) opens it in a second window on a PC. On a PC, `--fullscreen` on a big monitor is
