@@ -8,7 +8,6 @@
  #include <cstdio>
  #include <cstring>
  #include <fcntl.h>
- #include <linux/fb.h>
  #include <sys/ioctl.h>
  #include <sys/mman.h>
  #include <sys/mount.h>
@@ -24,19 +23,43 @@ namespace kerf::resona::app
         // takes four unsigned longs; screen 0 is HDMI when it is on, screen 1 the handheld's LCD.
         constexpr unsigned long kGetConfig = 0x15, kScreenW = 0x07, kScreenH = 0x08, kLayerSet2 = 0x49, kLayerGet2 = 0x4a;
         constexpr unsigned kOutputHdmi = 4;
-        constexpr unsigned long kFbGetDmabuf = 0x80084621;     // the framebuffer's memory as a dma-buf
 
         // struct disp_layer_config2, by offset (224 bytes)
         constexpr size_t kL2Size = 224, kL2Zorder = 4, kL2Win = 8, kL2Fd = 32, kL2FbSize = 36, kL2Crop = 88,
                          kL2Enable = 208, kL2Channel = 212, kL2Layer = 216;
 
-        struct DmabufExport
+        // ION (drivers/staging/android/uapi/ion.h), both versions of its interface
+        struct IonAllocLegacy
         {
-            uint32_t fd;
+            uint64_t len;
+            uint64_t align;
+            uint32_t heapMask;
             uint32_t flags;
+            int32_t handle;
         };
-
-        static_assert (sizeof (fb_var_screeninfo) <= 160, "the saved framebuffer settings must fit");
+        struct IonFdData
+        {
+            int32_t handle;
+            int32_t fd;
+        };
+        struct IonHandleData
+        {
+            int32_t handle;
+        };
+        struct IonAllocNew
+        {
+            uint64_t len;
+            uint32_t heapMask;
+            uint32_t flags;
+            uint32_t fd;
+            uint32_t unused;
+        };
+        static_assert (sizeof (IonAllocLegacy) == 32 && sizeof (IonAllocNew) == 24, "ION's structures");
+        constexpr unsigned long kIonAllocLegacy = _IOWR ('I', 0, IonAllocLegacy);
+        constexpr unsigned long kIonFree = _IOWR ('I', 1, IonHandleData);
+        constexpr unsigned long kIonMap = _IOWR ('I', 2, IonFdData);
+        constexpr unsigned long kIonShare = _IOWR ('I', 4, IonFdData);
+        constexpr unsigned long kIonAllocNew = _IOWR ('I', 0, IonAllocNew);
 
         void put32 (unsigned char* b, size_t at, uint32_t v) noexcept { std::memcpy (b + at, &v, 4); }
         void put64 (unsigned char* b, size_t at, int64_t v) noexcept { std::memcpy (b + at, &v, 8); }
@@ -108,8 +131,8 @@ namespace kerf::resona::app
         w_ = w;
         h_ = h;
 
-        if (! exists ("/dev/disp") || ! exists ("/dev/fb0"))
-            return fail ("no /dev/disp or /dev/fb0 (not an Allwinner handheld)");
+        if (! exists ("/dev/disp") || ! exists ("/dev/ion"))
+            return fail ("no /dev/disp or /dev/ion (not an Allwinner handheld)");
         if (exists ("/run/muos/mirror.pid"))
             return fail ("muOS's HDMI mirror is on (turn it off in muOS's HDMI settings)");
 
@@ -148,56 +171,64 @@ namespace kerf::resona::app
         if (sw <= 0 || sh <= 0)
             return fail ("screen 1 has no size");
 
-        // the framebuffer: room after the pages SDL draws the TV's picture in
-        fb_ = ::open ("/dev/fb0", O_RDWR | O_CLOEXEC);
-        if (fb_ < 0)
-            return fail (fmt ("cannot open /dev/fb0: %s", std::strerror (errno)));
-        fb_var_screeninfo var {};
-        fb_fix_screeninfo fix {};
-        if (::ioctl (fb_, FBIOGET_VSCREENINFO, &var) < 0 || ::ioctl (fb_, FBIOGET_FSCREENINFO, &fix) < 0)
-            return fail (fmt ("cannot read the framebuffer: %s", std::strerror (errno)));
-        say (fmt ("framebuffer %ux%u, virtual %ux%u, %u bits, %u bytes a row, %u bytes of memory",
-                  var.xres, var.yres, var.xres_virtual, var.yres_virtual, var.bits_per_pixel, fix.line_length, fix.smem_len));
-        if (var.bits_per_pixel != 32 || var.xres_virtual < (unsigned) w || fix.line_length == 0)
-            return fail ("the framebuffer is not 32-bit or too narrow");
-
-        lineBytes_ = fix.line_length;
-        firstRow_ = var.yres_virtual;
-        size_t needRows = firstRow_ + (size_t) h;
-        if ((size_t) fix.smem_len < needRows * lineBytes_)
+        // a buffer of its own for screen 1, from the kernel's ION allocator (the TV's framebuffer
+        // is left alone: SDL and the GPU use all of it). Screen 1 reads memory without an IOMMU,
+        // so a physically contiguous heap is tried first.
+        ion_ = ::open ("/dev/ion", O_RDWR | O_CLOEXEC);
+        if (ion_ < 0)
+            return fail (fmt ("cannot open /dev/ion: %s", std::strerror (errno)));
+        mapLen_ = ((size_t) w * (size_t) h * 4 + 4095) & ~(size_t) 4095;
+        struct Heap { uint32_t mask; const char* name; };
+        const Heap heaps[] { { 1u << 4, "dma (cma)" }, { 1u << 1, "system contig" }, { 1u << 2, "carveout" },
+                             { 1u << 3, "chunk" }, { 1u << 0, "system (not contiguous)" } };
+        std::string tried;
+        for (const Heap& heap : heaps)
         {
-            // make it taller by the LCD's rows (SDL opens its window after this, and still sees
-            // the same number of whole pages)
-            std::memcpy (savedVar_, &var, sizeof (var));
-            fb_var_screeninfo taller = var;
-            taller.yres_virtual = (uint32_t) needRows;
-            if (::ioctl (fb_, FBIOPUT_VSCREENINFO, &taller) < 0)
-                return fail (fmt ("cannot make the framebuffer taller: %s", std::strerror (errno)));
-            fbChanged_ = true;
-            ::ioctl (fb_, FBIOGET_VSCREENINFO, &var);
-            ::ioctl (fb_, FBIOGET_FSCREENINFO, &fix);
-            say (fmt ("framebuffer made taller: virtual %ux%u, %u bytes of memory", var.xres_virtual, var.yres_virtual, fix.smem_len));
-            lineBytes_ = fix.line_length;
-            if ((size_t) fix.smem_len < needRows * lineBytes_ || var.yres_virtual < needRows)
-                return fail ("the framebuffer did not get the room");
+            // the ION interface before Linux 4.12 (a handle, then a dma-buf for it)
+            IonAllocLegacy a {};
+            a.len = mapLen_;
+            a.align = 4096;
+            a.heapMask = heap.mask;
+            if (::ioctl (ion_, kIonAllocLegacy, &a) == 0)
+            {
+                IonFdData d { a.handle, -1 };
+                const bool mapped = ::ioctl (ion_, kIonMap, &d) == 0 || ::ioctl (ion_, kIonShare, &d) == 0;
+                IonHandleData f { a.handle };
+                ::ioctl (ion_, kIonFree, &f);       // the dma-buf keeps the memory
+                if (mapped && d.fd >= 0)
+                {
+                    buf_ = d.fd;
+                    say (fmt ("buffer from ION heap %s (old interface), %u bytes", heap.name, (unsigned) mapLen_));
+                    break;
+                }
+                tried += fmt (" %s: no dma-buf (%s);", heap.name, std::strerror (errno));
+                continue;
+            }
+            const int legacyErr = errno;
+            // the ION interface since Linux 4.12 (the dma-buf at once)
+            IonAllocNew n {};
+            n.len = mapLen_;
+            n.heapMask = heap.mask;
+            if (::ioctl (ion_, kIonAllocNew, &n) == 0 && (int) n.fd >= 0)
+            {
+                buf_ = (int) n.fd;
+                say (fmt ("buffer from ION heap %s (new interface), %u bytes", heap.name, (unsigned) mapLen_));
+                break;
+            }
+            tried += fmt (" %s: %s / %s;", heap.name, std::strerror (legacyErr), std::strerror (errno));
         }
-        else
-            say (fmt ("room after the framebuffer's pages: %u rows", (unsigned) ((size_t) fix.smem_len / lineBytes_ - firstRow_)));
+        if (buf_ < 0)
+            return fail ("no ION buffer:" + tried);
+        if (! tried.empty())
+            say ("ION heaps that said no:" + tried);
 
-        mapLen_ = fix.smem_len;
-        map_ = ::mmap (nullptr, mapLen_, PROT_READ | PROT_WRITE, MAP_SHARED, fb_, 0);
+        map_ = ::mmap (nullptr, mapLen_, PROT_READ | PROT_WRITE, MAP_SHARED, buf_, 0);
         if (map_ == MAP_FAILED)
         {
             map_ = nullptr;
-            return fail (fmt ("cannot map the framebuffer: %s", std::strerror (errno)));
+            return fail (fmt ("cannot map the ION buffer: %s", std::strerror (errno)));
         }
-        for (int y = 0; y < h; ++y)
-            std::memset ((unsigned char*) map_ + (firstRow_ + (size_t) y) * lineBytes_, 0, (size_t) w * 4);
-
-        DmabufExport ex { 0, O_CLOEXEC };
-        if (::ioctl (fb_, kFbGetDmabuf, &ex) < 0)
-            return fail (fmt ("cannot get the framebuffer's dma-buf: %s", std::strerror (errno)));
-        dmabuf_ = (int) ex.fd;
+        std::memset (map_, 0, mapLen_);
 
         // a layer of screen 0 (the framebuffer's) as the pattern: its format and alignment fit
         bool found = false;
@@ -214,17 +245,16 @@ namespace kerf::resona::app
         if (! found)
             return fail ("no framebuffer layer on screen 0 to copy");
 
-        const uint32_t rows = var.yres_virtual;
         layer_[kL2Zorder] = 0;
-        put32 (layer_, kL2Fd, (uint32_t) dmabuf_);
+        put32 (layer_, kL2Fd, (uint32_t) buf_);
         for (int plane = 0; plane < 3; ++plane)
         {
-            put32 (layer_, kL2FbSize + (size_t) plane * 8, var.xres_virtual);
-            put32 (layer_, kL2FbSize + (size_t) plane * 8 + 4, rows);
+            put32 (layer_, kL2FbSize + (size_t) plane * 8, (uint32_t) w);
+            put32 (layer_, kL2FbSize + (size_t) plane * 8 + 4, (uint32_t) h);
         }
-        // the part to show (32.32 fixed point), and where: the whole screen 1
+        // the part to show (32.32 fixed point: all of it), and where: the whole screen 1
         put64 (layer_, kL2Crop, 0);
-        put64 (layer_, kL2Crop + 8, (int64_t) firstRow_ << 32);
+        put64 (layer_, kL2Crop + 8, 0);
         put64 (layer_, kL2Crop + 16, (int64_t) w << 32);
         put64 (layer_, kL2Crop + 24, (int64_t) h << 32);
         put32 (layer_, kL2Win, 0);
@@ -248,8 +278,22 @@ namespace kerf::resona::app
             return fail (fmt ("screen 1 took no layer: %s", std::strerror (lastErr)));
 
         active_ = true;
-        say (fmt ("on: the controls (%dx%d, rows %u..%u of the framebuffer) on screen 1, channel %u",
-                  w, h, (unsigned) firstRow_, (unsigned) (firstRow_ + (size_t) h - 1), get32 (layer_, kL2Channel)));
+        say (fmt ("on: the controls (%dx%d) on screen 1 (%dx%d), channel %u", w, h, sw, sh, get32 (layer_, kL2Channel)));
+
+        // what the driver says it shows now, line by line (for the log)
+        if (FILE* f = std::fopen ("/sys/class/disp/disp/attr/sys", "r"))
+        {
+            char line[400];
+            while (std::fgets (line, sizeof (line), f) != nullptr)
+            {
+                std::string t (line);
+                while (! t.empty() && (t.back() == '\n' || t.back() == '\r'))
+                    t.pop_back();
+                if (! t.empty())
+                    say ("driver: " + t);
+            }
+            std::fclose (f);
+        }
         return true;
     }
 
@@ -260,7 +304,7 @@ namespace kerf::resona::app
         for (int y = 0; y < h_; ++y)
         {
             const uint32_t* src = argb + (size_t) y * (size_t) pitch;
-            auto* dst = (uint32_t*) ((unsigned char*) map_ + (firstRow_ + (size_t) y) * lineBytes_);
+            auto* dst = (uint32_t*) map_ + (size_t) y * (size_t) w_;
             for (int x = 0; x < w_; ++x)
                 dst[x] = src[x] | 0xFF000000u;          // opaque, whatever the layer does with alpha
         }
@@ -275,22 +319,15 @@ namespace kerf::resona::app
             ::ioctl (disp_, kLayerSet2, args);
         }
         active_ = false;
-        if (dmabuf_ >= 0)
-            ::close (dmabuf_);
-        dmabuf_ = -1;
         if (map_ != nullptr)
             ::munmap (map_, mapLen_);
         map_ = nullptr;
-        if (fb_ >= 0 && fbChanged_)
-        {
-            fb_var_screeninfo was {};
-            std::memcpy (&was, savedVar_, sizeof (was));
-            ::ioctl (fb_, FBIOPUT_VSCREENINFO, &was);
-        }
-        fbChanged_ = false;
-        if (fb_ >= 0)
-            ::close (fb_);
-        fb_ = -1;
+        if (buf_ >= 0)
+            ::close (buf_);
+        buf_ = -1;
+        if (ion_ >= 0)
+            ::close (ion_);
+        ion_ = -1;
         if (screenOn_)
             dispdbg ("disp1", "switch", "0 0");
         screenOn_ = false;

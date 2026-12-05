@@ -1,5 +1,14 @@
 # Resona changes
 
+## 0.1.6
+
+- **Two screens, second try.** On the RG35XX H, 0.1.5 left the handheld's screen dark and made the
+  TV flicker between the stage and the controls: the framebuffer driver reports half its real row
+  length (2560 bytes for 1280 pixels), so the "free" rows 0.1.5 wrote the controls into were the
+  TV's second page, and screen 1's layer pointed past the end of the memory. The controls now go in
+  a buffer of their own from the kernel's ION allocator; the TV's framebuffer is not touched. The
+  log also lists what the display driver shows on each screen once the layer is on.
+
 ## 0.1.5
 
 - **Two screens, a try**: SETTINGS > "screens" (`stage = dual` in `resona.cfg`), read when Resona
