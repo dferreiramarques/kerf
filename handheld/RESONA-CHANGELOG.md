@@ -7,7 +7,9 @@
   length (2560 bytes for 1280 pixels), so the "free" rows 0.1.5 wrote the controls into were the
   TV's second page, and screen 1's layer pointed past the end of the memory. The controls now go in
   a buffer of their own from the kernel's ION allocator; the TV's framebuffer is not touched. The
-  log also lists what the display driver shows on each screen once the layer is on.
+  log also lists what the display driver shows on each screen once the layer is on. Seen working
+  on the RG35XX H (muOS 2606.0, its HDMI mirror off): the synth on the handheld's screen, only the
+  stage on the TV, the sound from the handheld.
 
 ## 0.1.5
 
