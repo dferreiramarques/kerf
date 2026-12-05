@@ -1,5 +1,11 @@
 # Resona changes
 
+## 0.1.7
+
+- **All in English, also outside the app**: the stage window on a PC is titled "Resona — stage"
+  (it said "palco"), and the package's screenshot (`resona/screenshot.png`, shown by the ports menu)
+  is the English map page; it still showed the Portuguese pages of 0.1.0.
+
 ## 0.1.6
 
 - **Two screens, second try.** On the RG35XX H, 0.1.5 left the handheld's screen dark and made the

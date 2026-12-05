@@ -398,7 +398,7 @@ namespace
                 controlsOnDisplay (video, plan.controlsDisplay, fullscreen);
             const bool full = plan.mode == StageMode::otherScreen;
             const int at = full ? (int) SDL_WINDOWPOS_CENTERED_DISPLAY (plan.stageDisplay) : (int) SDL_WINDOWPOS_UNDEFINED;
-            stage.window = SDL_CreateWindow ("Resona \xE2\x80\x94 palco", at, at, 960, 540,
+            stage.window = SDL_CreateWindow ("Resona \xE2\x80\x94 stage", at, at, 960, 540,
                                              SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
             if (stage.window == nullptr)
             {
