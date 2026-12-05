@@ -124,7 +124,7 @@ namespace kerf::resona::app
         const char* rowLabel (int row)
         {
             static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "engine A", "engine B", "arpeggio", "degrees",
-                                                             "octaves", "pattern", "arp volume", "input", "channels", "sound out", "aurora hue", "aurora colour",
+                                                             "octaves", "pattern", "arp volume", "input", "channels", "sound out", "screens", "aurora hue", "aurora colour",
                                                              "reset the map" };
             return labels[std::clamp (row, 0, kSetupRows - 1)];
         }
@@ -441,6 +441,12 @@ namespace kerf::resona::app
                 audioOutChanged_ = true;
                 break;
             }
+            case SetupRow::screens:
+                // with HDMI on: the TV with the controls in a panel, or the controls on the
+                // handheld's own screen (stage = dual, lcd_out.h). Read when Resona starts.
+                settings_.stage = settings_.stage == StageSetting::dual ? StageSetting::automatic : StageSetting::dual;
+                say ("restart Resona for this", 3.0f);
+                break;
             case SetupRow::stageHue:
                 settings_.stageHue = std::clamp (settings_.stageHue + 10 * delta, -180, 180);
                 break;
@@ -979,6 +985,8 @@ namespace kerf::resona::app
                 return settings_.stageHue == 0 ? std::string ("as made")
                                                : (settings_.stageHue > 0 ? "+" : "") + std::to_string (settings_.stageHue) + "\xC2\xB0";
             case SetupRow::stageSat: return std::to_string (settings_.stageSaturation) + "%";
+            case SetupRow::screens:
+                return settings_.stage == StageSetting::dual ? std::string ("TV + handheld") : std::string ("TV only");
             case SetupRow::audioOut:
                 if (settings_.audioOut == "auto")
                     return audioPlaying_.empty() ? std::string ("auto (not HDMI)") : "auto: " + audioPlaying_;
@@ -1038,7 +1046,7 @@ namespace kerf::resona::app
                     theme::textFaint, 1);
         char ver[48];
         std::snprintf (ver, sizeof ver, "Resona %s", kResonaVersion);
-        c.drawText (kScreenW - 8 - Canvas::textWidth (ver, 1), kScreenH - 14, ver, theme::textFaint, 1);
+        c.drawText (kScreenW - 8 - Canvas::textWidth (ver, 1), yb + 8, ver, theme::textFaint, 1);
     }
 
     void ResonaApp::drawToast (Canvas& c)

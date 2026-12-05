@@ -22,5 +22,5 @@ itself), `resona-log.txt` (a line a minute with the audio's share of the CPU), `
 `snapshots/` (eight saved sounds: Start > snapshots, A loads, X saves). `resona_bench.aarch64` prints how much of one core each part of the sound takes. `update.sh` is
 what "check for updates" in the menu runs.
 
-Version 0.1.4 (a "sound out" choice on the SETTINGS page; by default not HDMI). 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 played there without
+Version 0.1.5 (SETTINGS > "screens": a try at the controls on the handheld while HDMI shows the stage). 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 played there without
 stutter. 0.1.2 adds snapshots and has not yet been run on one.

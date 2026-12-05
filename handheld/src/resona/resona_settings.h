@@ -17,7 +17,7 @@
 namespace kerf::resona::app
 {
     // Where the stage (the picture for an external screen, stage.h) may go.
-    enum class StageSetting { automatic, window, off };   // resona.cfg: stage = auto | window | off
+    enum class StageSetting { automatic, window, off, dual };   // resona.cfg: stage = auto | window | off | dual
 
     struct Settings
     {

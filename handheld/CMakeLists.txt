@@ -176,6 +176,7 @@ endif()
 if(KERF_BUILD_HOST AND KERF_SDL2_TARGET)
     add_executable(resona WIN32
         src/resona/main_resona.cpp
+        src/resona/lcd_out.cpp
         src/usb_audio_input.cpp)
     target_link_libraries(resona PRIVATE kerf_sdl_input resona_ui)
     target_compile_options(resona PRIVATE ${KERF_WARNINGS})

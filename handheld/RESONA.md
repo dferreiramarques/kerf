@@ -4,7 +4,7 @@ Resona is an ambient resynthesis instrument: it listens to a microphone and answ
 arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
 such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
 It is a program of its own, next to Kerf: its own launcher, package, settings and version
-(0.1.4). Kerf itself is not changed by it.
+(0.1.5). Kerf itself is not changed by it.
 
 **0.1.0 ran on an RG35XX H and stuttered; 0.1.1 played there without stutter. 0.1.2 (snapshots)
 has not been run on the device yet.** See "What has been tested".
@@ -34,9 +34,9 @@ The packages:
 
     SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
 
-gives `dist/Resona-handheld-0.1.4-windows-x64.zip` and
-`dist/Resona-handheld-0.1.4-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
-and `dist/SHA256SUMS-resona-0.1.4.txt`.
+gives `dist/Resona-handheld-0.1.5-windows-x64.zip` and
+`dist/Resona-handheld-0.1.5-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
+and `dist/SHA256SUMS-resona-0.1.5.txt`.
 
 ## Controls
 
@@ -90,6 +90,13 @@ own picture. With the mirror off, HDMI sound was heard clean, in Resona and in m
 mirror on, it was heard distorted. SDL lists two outputs there, `audiocodec` (the handheld's own
 sound) and `ahubhdmi` (HDMI): "sound out" on "auto" takes `audiocodec`, choose `ahubhdmi` for the
 TV.
+
+SETTINGS > "screens" set to "TV + handheld" (`stage = dual`, from the next start) tries to do what
+muOS does not: the controls on the handheld's screen while the TV shows only the stage. It reaches
+the handheld's screen the way muOS's mirror does (`src/resona/lcd_out.h`): the display driver's
+second screen switched on, a layer there that reads a part of the framebuffer kept apart from the
+TV's pages, the controls copied into it each frame. Not yet seen working on a device; the log says
+how far it got ("two screens: ..."), and anything that fails leaves the controls on the TV.
 
 `stage = auto` in `resona.cfg` does all this; `stage = off` never shows it; `stage = window` (or
 `--stage window`) opens it in a second window on a PC. On a PC, `--fullscreen` on a big monitor is

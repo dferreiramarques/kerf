@@ -127,8 +127,8 @@ namespace kerf::resona::app
         o << "fullscreen = " << (fullscreen ? 1 : 0) << "\n";
         o << "window_scale = " << windowScale << "\n";
         o << "power_save = " << (powerSave ? 1 : 0) << "   # 1 = fewer frames when nothing moves on screen (saves battery)\n";
-        o << "stage = " << (stage == StageSetting::off ? "off" : (stage == StageSetting::window ? "window" : "auto"))
-          << "   # the picture for an external screen (HDMI): auto, window (a second window on a PC) or off\n";
+        o << "stage = " << (stage == StageSetting::off ? "off" : (stage == StageSetting::window ? "window" : (stage == StageSetting::dual ? "dual" : "auto")))
+          << "   # the picture for an external screen (HDMI): auto, dual (muOS: the controls on the handheld's screen, a try), window (a second window on a PC) or off\n";
         o << "stage_hue = " << stageHue << "   # HDMI stage: turn its colours round the colour wheel, degrees (-180 .. 180)\n";
         o << "stage_saturation = " << stageSaturation << "   # HDMI stage: colour strength in percent (0 grey, 100 as made, 200)\n";
         o << "panel_seconds = " << panelSeconds << "   # HDMI only: hide the controls on the big screen after this many quiet seconds (0 = never)\n";
@@ -159,7 +159,7 @@ namespace kerf::resona::app
             else if (key == "fullscreen" && parseBool (value, b)) s.fullscreen = b;
             else if (key == "window_scale" && parseInt (value, i)) s.windowScale = i;
             else if (key == "power_save" && parseBool (value, b)) s.powerSave = b;
-            else if (key == "stage") s.stage = value == "off" ? StageSetting::off : (value == "window" ? StageSetting::window : StageSetting::automatic);
+            else if (key == "stage") s.stage = value == "off" ? StageSetting::off : (value == "window" ? StageSetting::window : (value == "dual" ? StageSetting::dual : StageSetting::automatic));
             else if (key == "panel_seconds" && parseInt (value, i)) s.panelSeconds = i;
             else if (key == "stage_hue" && parseInt (value, i)) s.stageHue = i;
             else if (key == "stage_saturation" && parseInt (value, i)) s.stageSaturation = i;

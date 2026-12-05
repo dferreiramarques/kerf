@@ -1,5 +1,16 @@
 # Resona changes
 
+## 0.1.5
+
+- **Two screens, a try**: SETTINGS > "screens" (`stage = dual` in `resona.cfg`), read when Resona
+  starts. With HDMI on under muOS, "TV + handheld" puts the controls on the handheld's own screen
+  and only the stage on the TV, the way muOS's mirror reaches that screen (the display driver's
+  second screen, a layer that reads a part of the framebuffer the TV does not show; see
+  `lcd_out.h`). Every step goes to the log; when one fails the controls stay on the TV as before.
+  Not yet tried on a device. The handheld's screen being on may disturb HDMI sound as muOS's mirror
+  does: "sound out" on "auto" plays on the handheld's own output.
+- The version number on the SETTINGS page moved up a line (it covered the hints).
+
 ## 0.1.4
 
 - **Where the sound goes**: a "sound out" row on the SETTINGS page and `audio_out` in

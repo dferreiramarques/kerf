@@ -41,6 +41,7 @@
 #include "idle_inhibit.h"
 #include "input.h"
 #include "path_util.h"
+#include "resona/lcd_out.h"
 #include "resona/resona_app.h"
 #include "resona/resona_script.h"
 #include "resona/stage.h"
@@ -557,6 +558,11 @@ namespace
         std::vector<ScreenSize> knownScreens = screens();
         StagePlan plan = planStage (settings.stage, knownScreens, isFullscreen);
         logLine ("screens: %s", describe (knownScreens).c_str());
+        // stage = dual (muOS with HDMI on): the controls on the handheld's own screen, the TV only
+        // the stage. Set up before SDL opens its window (lcd_out.h).
+        LcdOut lcd;
+        if (settings.stage == StageSetting::dual && plan.mode == StageMode::inset && scriptText.empty())
+            lcd.open (kScreenW, kScreenH, [] (const std::string& line) { logText (line); });
         if (! openVideo (video, isFullscreen, isFullscreen ? 1 : settings.windowScale, plan.mode == StageMode::otherScreen ? plan.controlsDisplay : 0))
             return 1;
         StageHost stage;
@@ -737,6 +743,11 @@ namespace
                 {
                     applyStage (stage, video, want, isFullscreen);
                     mustPresent = true;
+                    if (lcd.active() && want.mode != StageMode::inset)
+                    {
+                        lcd.close();
+                        logLine ("two screens: off (the screens changed)");
+                    }
                 }
                 else if (stage.shown())
                     stage.fitTexture();                 // its window may have changed size
@@ -764,7 +775,8 @@ namespace
             const double nowSecs = (double) SDL_GetPerformanceCounter() / (double) freq;
             if (padBusy (pad, settings.deadzone) || app.page() != Page::nodes || app.menuOpen() || app.helpOpen())
                 lastTouch = nowSecs;
-            const int alpha = stage.plan.mode == StageMode::inset ? panelAlpha (nowSecs - lastTouch, settings.panelSeconds) : 255;
+            // (with the controls on the handheld's screen, the TV shows only the stage)
+            const int alpha = stage.plan.mode == StageMode::inset ? (lcd.active() ? 0 : panelAlpha (nowSecs - lastTouch, settings.panelSeconds)) : 255;
 
             const size_t pixels = (size_t) kScreenW * (size_t) kScreenH;
             bool present = true;
@@ -778,7 +790,9 @@ namespace
             if (stage.plan.mode == StageMode::inset && stage.shown())
             {
                 // one screen: the stage under the panel, sent whenever either changed
-                if (present)
+                if (present && lcd.active())
+                    lcd.show (canvas.pixels(), canvas.pitchBytes() / 4);
+                else if (present)
                     SDL_UpdateTexture (video.texture, nullptr, canvas.pixels(), canvas.pitchBytes());
                 if (present || stageFrame || alpha != shownAlpha)
                 {
@@ -949,7 +963,7 @@ int main (int argc, char** argv)
     if (opt.scale > 0) settings.windowScale = std::clamp (opt.scale, 1, 4);
 
     if (! opt.stage.empty())
-        settings.stage = opt.stage == "off" ? StageSetting::off : (opt.stage == "window" ? StageSetting::window : StageSetting::automatic);
+        settings.stage = opt.stage == "off" ? StageSetting::off : (opt.stage == "window" ? StageSetting::window : (opt.stage == "dual" ? StageSetting::dual : StageSetting::automatic));
 
     // two fullscreen windows (controls, stage): neither may hide itself when the other takes the focus
     SDL_SetHint (SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
