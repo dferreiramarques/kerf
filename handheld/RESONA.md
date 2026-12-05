@@ -82,12 +82,14 @@ engine that plays a beat, the drift's ghost). The controls never move away from 
 The SETTINGS page's "aurora hue" and "aurora colour" turn the stage's colours round the colour
 wheel and make them stronger or greyer (`stage_hue`, `stage_saturation` in `resona.cfg`).
 
-**On the RG35XX H with muOS** (seen with 0.1.2): with HDMI on, muOS turns the handheld's screen
-off and gives programs one 1280x720 screen, so Resona shows the stage full screen with the
-controls in the corner panel. Two screens at once (the synth on the handheld, only the lights on
-the TV) would need muOS to drive both; it does not (its `script/device/hdmi.sh` switches the one
-display engine to the TV and mirrors). muOS's HDMI sound was heard distorted, in muOS's own menus
-too; the SETTINGS page's "sound out" (`audio_out`) keeps Resona's sound off HDMI unless chosen.
+**On the RG35XX H with muOS** (seen with 0.1.2 to 0.1.4): with HDMI on, muOS gives programs one
+1280x720 screen, so Resona shows the stage full screen with the controls in the corner panel. muOS
+offers the TV alone or its "mirror" (the handheld's screen shows a copy of the TV's picture: its
+`mudisp mirror` puts the framebuffer on the second display); it has no way to give each screen its
+own picture. With the mirror off, HDMI sound was heard clean, in Resona and in muOS; with the
+mirror on, it was heard distorted. SDL lists two outputs there, `audiocodec` (the handheld's own
+sound) and `ahubhdmi` (HDMI): "sound out" on "auto" takes `audiocodec`, choose `ahubhdmi` for the
+TV.
 
 `stage = auto` in `resona.cfg` does all this; `stage = off` never shows it; `stage = window` (or
 `--stage window`) opens it in a second window on a PC. On a PC, `--fullscreen` on a big monitor is

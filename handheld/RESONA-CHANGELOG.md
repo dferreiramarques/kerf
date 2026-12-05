@@ -7,7 +7,9 @@
   output whose name does not say HDMI, else on the system's default; "system default" leaves it to
   muOS (HDMI too); the other choices are the outputs SDL lists, by name. Changing it moves the
   sound at once, the engine keeps playing. The log lists the outputs found and the one used.
-  Not yet tried on the device: if muOS gives SDL only one output, "auto" can only take that one.
+  Seen on the RG35XX H: SDL lists `audiocodec` and `ahubhdmi`; "auto" took `audiocodec`, and
+  switching between outputs while playing worked. HDMI sound is clean with muOS's mirror off and
+  distorted with it on.
 
 ## 0.1.3
 
