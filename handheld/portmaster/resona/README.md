@@ -22,5 +22,5 @@ itself), `resona-log.txt` (a line a minute with the audio's share of the CPU), `
 `snapshots/` (eight saved sounds: Start > snapshots, A loads, X saves). `resona_bench.aarch64` prints how much of one core each part of the sound takes. `update.sh` is
 what "check for updates" in the menu runs.
 
-Version 0.1.6 (SETTINGS > "screens": a second try at the controls on the handheld while HDMI shows the stage). 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 played there without
+Version 0.1.6. With HDMI on, SETTINGS > "screens" > "TV + handheld" (muOS's HDMI mirror off) puts the controls on the handheld and only the stage on the TV, seen working on an RG35XX H with muOS 2606.0. 0.1.0 ran on an RG35XX H and its sound stuttered; 0.1.1 played there without
 stutter. 0.1.2 adds snapshots and has not yet been run on one.
