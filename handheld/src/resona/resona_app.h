@@ -30,7 +30,7 @@ namespace kerf::resona::app
     enum class Page { nodes, setup };
 
     // The rows of the SETTINGS page.
-    enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, resetMap, count };
+    enum class SetupRow : int { scale, root, voicing, engA, engB, arpOn, arpDeg, arpOct, arpPat, arpVol, input, channels, stageHue, stageSat, resetMap, count };
     constexpr int kSetupRows = (int) SetupRow::count;
 
     // Snapshots: the whole sound (every parameter and the place of each node) kept in a slot, as
@@ -92,6 +92,7 @@ namespace kerf::resona::app
         int snapshotRow() const noexcept { return snapRow_; }
         const std::string& toast() const noexcept { return toast_; }
         const Params& params() const noexcept { return sound_.p; }
+        const Settings& settings() const noexcept { return settings_; }
         const Constellation& map() const noexcept { return sound_.map; }
         const Derived& derived() const noexcept { return derived_; }
         const Listener& listener() const noexcept { return listener_; }

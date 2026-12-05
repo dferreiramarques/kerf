@@ -41,6 +41,8 @@ namespace kerf::resona::app
         float beatSeconds[2] { 0.5f, 1.0f };                  // A, B
         float reverb = 0, delay = 0, derivaM = 0;
         uint32_t chords = 0, beats[2] {}, notes[2] {};        // counters: what changed is an event
+        float hueShift = 0.0f;                                // degrees round the colour wheel
+        float saturation = 1.0f;                              // 0 grey, 1 as made, up to 2
     };
 
     StageView stageViewOf (const ResonaApp& app);
@@ -78,6 +80,9 @@ namespace kerf::resona::app
         void drawSky (float T, float lvl);
         void emit (const StageView& v);
         void composeBackground();
+        // The user's colour turn and strength (StageView::hueShift, saturation), as a 3x3 matrix.
+        void setTint (float hueDegrees, float saturation) noexcept;
+        Rgb tint (Rgb c) const noexcept;
 
         // The layers: the sky (a quarter of the size), the smoke and the glows (half), both float,
         // made into back_; the lights go straight into lit_. Where each background pixel samples
@@ -95,6 +100,8 @@ namespace kerf::resona::app
         uint32_t rng_ = 1;
         double time_ = 0.0;
         float acc_ = 0.0f, hue_ = 160.0f, bloom_ = 0.0f;
+        float tintHue_ = 0.0f, tintSat_ = 1.0f;
+        std::array<float, 9> tint_ { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
         std::array<float, kNodes> act_ {}, flash_ {};
         std::array<std::array<float, 2>, kNodes> px_ {};      // node centres in canvas pixels
         std::array<Rgb, kNodes> col_ {};

@@ -91,6 +91,8 @@ namespace kerf::resona::app
         v.reverb = p.reverb;
         v.delay = p.delay;
         v.derivaM = d.derivaM;
+        v.hueShift = (float) app.settings().stageHue;
+        v.saturation = (float) app.settings().stageSaturation / 100.0f;
         v.chords = st.chords.load (std::memory_order_relaxed);
         for (int e = 0; e < 2; ++e)
         {
@@ -272,6 +274,33 @@ namespace kerf::resona::app
         parts_[(size_t) liveParts_++] = { x, y, std::cos (ang) * speed, std::sin (ang) * speed, r, grow, 1.0f, decay, a, c };
     }
 
+    // A hue rotation about the grey axis (the usual luma-based matrix), then the saturation: each
+    // colour moves away from (or towards) its own grey.
+    void StageRenderer::setTint (float hueDegrees, float saturation) noexcept
+    {
+        tintHue_ = hueDegrees;
+        tintSat_ = saturation;
+        const float a = hueDegrees * 3.14159265f / 180.0f, c = std::cos (a), s = std::sin (a);
+        const float h[9] = {
+            0.299f + 0.701f * c + 0.168f * s, 0.587f - 0.587f * c + 0.330f * s, 0.114f - 0.114f * c - 0.497f * s,
+            0.299f - 0.299f * c - 0.328f * s, 0.587f + 0.413f * c + 0.035f * s, 0.114f - 0.114f * c + 0.292f * s,
+            0.299f - 0.300f * c + 1.250f * s, 0.587f - 0.588f * c - 1.050f * s, 0.114f + 0.886f * c - 0.203f * s,
+        };
+        const float k = saturation, lr = 0.299f * (1.0f - k), lg = 0.587f * (1.0f - k), lb = 0.114f * (1.0f - k);
+        const float sat[9] = { lr + k, lg, lb, lr, lg + k, lb, lr, lg, lb + k };
+        for (int r = 0; r < 3; ++r)
+            for (int col = 0; col < 3; ++col)
+                tint_[(size_t) (r * 3 + col)] = sat[r * 3] * h[col] + sat[r * 3 + 1] * h[3 + col] + sat[r * 3 + 2] * h[6 + col];
+    }
+
+    StageRenderer::Rgb StageRenderer::tint (Rgb c) const noexcept
+    {
+        const auto& m = tint_;
+        return { std::max (0.0f, m[0] * c.r + m[1] * c.g + m[2] * c.b),
+                 std::max (0.0f, m[3] * c.r + m[4] * c.g + m[5] * c.b),
+                 std::max (0.0f, m[6] * c.r + m[7] * c.g + m[8] * c.b) };
+    }
+
     // The aurora (drawSky): four curtains, brightest at their lower edge, on a small grid that is
     // then stretched over the stage (so it is soft by itself).
     void StageRenderer::drawSky (float T, float lvl)
@@ -298,6 +327,9 @@ namespace kerf::resona::app
             float lo[3], hi[3];
             hslToRgb (hue, 0.85f, 0.58f, lo[0], lo[1], lo[2]);
             hslToRgb (hueTop, 0.85f, 0.63f, hi[0], hi[1], hi[2]);
+            const Rgb tl = tint ({ lo[0], lo[1], lo[2] }), th = tint ({ hi[0], hi[1], hi[2] });
+            lo[0] = tl.r; lo[1] = tl.g; lo[2] = tl.b;
+            hi[0] = th.r; hi[1] = th.g; hi[2] = th.b;
             for (int x = 0; x < W; ++x)
             {
                 const float u = (float) x / (float) W;
@@ -404,6 +436,8 @@ namespace kerf::resona::app
     void StageRenderer::frame (const StageView& v, float dt)
     {
         dt = std::clamp (dt, 0.0f, 0.1f);
+        if (v.hueShift != tintHue_ || v.saturation != tintSat_)
+            setTint (v.hueShift, v.saturation);
         time_ += dt;
         const float T = (float) time_;
         const float k = std::min (3.0f, dt * 60.0f);       // web frames this frame stands for
@@ -433,7 +467,7 @@ namespace kerf::resona::app
         for (int i = 0; i < kNodes; ++i)
         {
             px_[(size_t) i] = { X (v.pos[(size_t) i][0]), Y (v.pos[(size_t) i][1]) };
-            col_[(size_t) i] = i == (int) Node::deriva ? derivaCol : Rgb { kNodeRgb[i][0] / 255.0f, kNodeRgb[i][1] / 255.0f, kNodeRgb[i][2] / 255.0f };
+            col_[(size_t) i] = tint (i == (int) Node::deriva ? derivaCol : Rgb { kNodeRgb[i][0] / 255.0f, kNodeRgb[i][1] / 255.0f, kNodeRgb[i][2] / 255.0f });
         }
 
         // what happened since the last frame: chords bloom, beats send a spark from vida
@@ -554,7 +588,7 @@ namespace kerf::resona::app
                 continue;
             }
             const float x = V[0] + (E[0] - V[0]) * sp.t, y = V[1] + (E[1] - V[1]) * sp.t;
-            light (x, y, (sp.play ? 10.0f : 6.0f) * scale_ * 1.6f, { 1.0f, 0.88f, 0.67f }, sp.play ? 0.9f : 0.3f);
+            light (x, y, (sp.play ? 10.0f : 6.0f) * scale_ * 1.6f, tint ({ 1.0f, 0.88f, 0.67f }), sp.play ? 0.9f : 0.3f);
             sparks_[(size_t) kept++] = sp;
         }
         liveSparks_ = kept;

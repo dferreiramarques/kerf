@@ -124,7 +124,8 @@ namespace kerf::resona::app
         const char* rowLabel (int row)
         {
             static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "engine A", "engine B", "arpeggio", "degrees",
-                                                             "octaves", "pattern", "arp volume", "input", "channels", "reset the map" };
+                                                             "octaves", "pattern", "arp volume", "input", "channels", "aurora hue", "aurora colour",
+                                                             "reset the map" };
             return labels[std::clamp (row, 0, kSetupRows - 1)];
         }
 
@@ -426,6 +427,12 @@ namespace kerf::resona::app
             case SetupRow::arpVol: p.arpVol = std::clamp (std::round ((p.arpVol + 0.05f * (float) delta) * 20.0f) / 20.0f, 0.0f, 1.0f); break;
             case SetupRow::input: listener_.chooseSource (delta); return;
             case SetupRow::channels: listener_.chooseChannels (delta); soundChanged(); return;
+            case SetupRow::stageHue:
+                settings_.stageHue = std::clamp (settings_.stageHue + 10 * delta, -180, 180);
+                break;
+            case SetupRow::stageSat:
+                settings_.stageSaturation = std::clamp (settings_.stageSaturation + 10 * delta, 0, 200);
+                break;
             case SetupRow::resetMap:
             case SetupRow::count: return;
         }
@@ -948,6 +955,10 @@ namespace kerf::resona::app
                 const std::string l = listener_.channelsLabel();
                 return l.empty() ? std::string ("-") : l;
             }
+            case SetupRow::stageHue:
+                return settings_.stageHue == 0 ? std::string ("as made")
+                                               : (settings_.stageHue > 0 ? "+" : "") + std::to_string (settings_.stageHue) + "\xC2\xB0";
+            case SetupRow::stageSat: return std::to_string (settings_.stageSaturation) + "%";
             case SetupRow::resetMap: return "A";
             case SetupRow::count: break;
         }
@@ -956,7 +967,7 @@ namespace kerf::resona::app
 
     void ResonaApp::drawSetup (Canvas& c)
     {
-        const int rowH = 25, y0 = 34;
+        const int rowH = 24, y0 = 32;
         for (int r = 0; r < kSetupRows; ++r)
         {
             const int y = y0 + r * rowH;

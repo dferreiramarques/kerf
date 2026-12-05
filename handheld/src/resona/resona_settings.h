@@ -37,6 +37,8 @@ namespace kerf::resona::app
         int windowScale = 2;
         bool powerSave = true;
         StageSetting stage = StageSetting::automatic;
+        int stageHue = 0;            // HDMI stage: the colours turned round the colour wheel, degrees (-180..180)
+        int stageSaturation = 100;   // HDMI stage: colour strength, percent (0 = grey .. 200)
         int panelSeconds = 4;        // HDMI only: the controls' panel hides after this long untouched (0 = never)
 
         // the input (as the Record page of Kerf names it)

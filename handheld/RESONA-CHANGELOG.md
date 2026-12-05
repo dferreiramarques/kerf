@@ -1,5 +1,12 @@
 # Resona changes
 
+## 0.1.3
+
+- **The aurora's colours**: two rows on the SETTINGS page, "aurora hue" (turns the stage's colours
+  round the colour wheel, 10° a step) and "aurora colour" (their strength, 0 % grey to 200 %). They
+  change the external screen's picture as you move them and are kept in `resona.cfg`
+  (`stage_hue`, `stage_saturation`).
+
 ## 0.1.2
 
 - **Snapshots**: Start menu > snapshots keeps the whole sound (every parameter and where each node
