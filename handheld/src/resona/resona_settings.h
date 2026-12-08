@@ -48,6 +48,7 @@ namespace kerf::resona::app
         bool usbAudio = true;        // read USB microphones the system has no driver for (Linux)
         std::string input;           // the input used last
         std::string channels;        // the channels taken from it ("1+2  stereo", "mix 1+2", ...)
+        int inputGainDb = 0;         // the input's gain before everything, dB (-12 .. +30)
 
         void sanitize();
         std::string serialize() const;

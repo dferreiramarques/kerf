@@ -6,5 +6,5 @@
 
 namespace kerf::resona::app
 {
-    constexpr const char* kResonaVersion = "0.1.7";
+    constexpr const char* kResonaVersion = "0.1.8";
 }

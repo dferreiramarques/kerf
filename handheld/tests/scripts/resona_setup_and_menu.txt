@@ -14,7 +14,10 @@ press down
 press down
 press down
 press down
-expect row 7
+press down
+press down
+press down
+expect row 10
 press right
 press a
 press b

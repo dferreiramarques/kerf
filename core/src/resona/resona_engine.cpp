@@ -14,7 +14,7 @@ namespace kerf::resona
 
         bool sameHarmony (const Params& a, const Params& b) noexcept
         {
-            return a.scale == b.scale && a.root == b.root && a.voicing == b.voicing;
+            return a.scale == b.scale && a.root == b.root && a.voicing == b.voicing && a.chordFixed == b.chordFixed;
         }
 
         bool sameArp (const Params& a, const Params& b) noexcept
@@ -87,7 +87,7 @@ namespace kerf::resona
         chord_.apply (st_.p, 0);
         applyChord (0.02f);
         chordStart_ = 0.0;
-        nextChordAt_ = chordPeriod (st_.p.speed, rng_);
+        nextChordAt_ = chordTimeAfter (0.0);
         nextLife_ = nextGrainTick_ = nextGrain_ = nextDerived_ = 0.0;
 
         wetPre_.reset (0.4f);
@@ -131,7 +131,7 @@ namespace kerf::resona
         space_.setParams (p, instant);
 
         // applyInput(): 0 .. x4 (+12 dB), centre = 0 dB; pan +-0.9. Off: nothing comes in.
-        inGain_.setTarget (p.inOn ? std::pow (p.inGy * 2.0f, 2.0f) : 0.0f, instant ? 0.001f : 0.03f, rate_);
+        inGain_.setTarget (p.inOn ? std::pow (p.inGy * 2.0f, 2.0f) * st_.inputTrim : 0.0f, instant ? 0.001f : 0.03f, rate_);
         inPan_.setTarget ((p.inGx * 2.0f - 1.0f) * 0.9f, instant ? 0.001f : 0.03f, rate_);
 
         if (instant)
@@ -155,8 +155,8 @@ namespace kerf::resona
     void ResonaEngine::applyChord (float glide) noexcept
     {
         for (auto& e : eng_)
-            e.setChord (chord_.notes, 4, chord_.root, glide);
-        character_.setPitch (chord_.notes, 4, chord_.root, glide);
+            e.setChord (chord_.notes, chord_.noteCount, chord_.root, glide);
+        character_.setPitch (chord_.notes, chord_.noteCount, chord_.root, glide);
         for (auto& b : beat_)
             b.idx = std::min (b.idx, std::max (0, chord_.arpCount - 1));
     }
@@ -165,7 +165,7 @@ namespace kerf::resona
     {
         notes_.silence (which);                     // eng.dispose() cuts its notes
         eng_[which].setType (type, rng_);
-        eng_[which].setChord (chord_.notes, 4, chord_.root, 0.02f);
+        eng_[which].setChord (chord_.notes, chord_.noteCount, chord_.root, 0.02f);
         eng_[which].setBrightness (which == 0 ? st_.p.brightA : st_.p.brightB, st_.p.move);
     }
 
@@ -191,24 +191,41 @@ namespace kerf::resona
             chord_.apply (ns.p, chord_.degree);
             applyChord (0.6f);
             chordStart_ = now;
-            nextChordAt_ = now + chordPeriod (ns.p.speed, rng_);
+            nextChordAt_ = chordTimeAfter (now);
             seed_.setScale (ns.p.scale, ns.p.root);
             ++chordsCount_;
         }
         else if (! sameArp (ns.p, old.p))
         {
-            chord_.apply (ns.p, chord_.degree);     // buildArp()
+            chord_.apply (ns.p, chord_.degree);     // buildArp() (and a fixed chord's notes)
             applyChord (0.6f);
         }
+        if (ns.p.bpm != old.p.bpm || ns.p.chordBars != old.p.chordBars)
+            nextChordAt_ = chordTimeAfter (now);
 
         applyAll (false);
     }
 
     // ------------------------------------------------------------------------------ timers
 
+    double ResonaEngine::chordTimeAfter (double now) noexcept
+    {
+        const Params& p = st_.p;
+        if (p.bpm <= 0)
+            return now + chordPeriod (p.speed, rng_);
+        const double bar = 240.0 / p.bpm;
+        double t = std::floor (now / bar + 1e-6) * bar + bar * std::max (1, p.chordBars);
+        if (t <= now + 0.01)
+            t += bar;
+        return t;
+    }
+
     void ResonaEngine::lifeStep (double now) noexcept
     {
         const Params& p = st_.p;
+        if (p.chordFixed)
+            return;                                 // the chord stays where it is put
+
         // the room insists on a note outside the current chord -> move sooner
         if (p.snap > 0.3f && now - chordStart_ > 3.0 && now - room_.lastPitchTime < 1.0)
         {
@@ -218,7 +235,12 @@ namespace kerf::resona
                     pc = i;
             const auto pcs = chordPcs (p.scale, p.root, chord_.degree);
             if (room_.pcHist[pc] > 3.0f && pc != pcs[0] && pc != pcs[1] && pc != pcs[2])
-                nextChordAt_ = now;
+            {
+                if (p.bpm <= 0)
+                    nextChordAt_ = now;
+                else                                // on the next bar line
+                    nextChordAt_ = std::min (nextChordAt_, std::ceil (now / (240.0 / p.bpm)) * (240.0 / p.bpm));
+            }
         }
 
         if (now >= nextChordAt_)
@@ -227,7 +249,7 @@ namespace kerf::resona
             chord_.apply (p, deg);
             applyChord (0.9f);
             chordStart_ = now;
-            nextChordAt_ = now + chordPeriod (p.speed, rng_);
+            nextChordAt_ = chordTimeAfter (now);
             ++chordsCount_;
         }
     }
@@ -273,10 +295,13 @@ namespace kerf::resona
         {
             Beat& b = beat_[which];
             const double iv = std::max (0.01f, which == 0 ? st_.d.beatA : st_.d.beatB);
+            // with a tempo the pulses sit on the grid of sixteenths, so A and B stay together
+            const double unit = st_.p.bpm > 0 ? 15.0 / st_.p.bpm : 0.0;
+            auto onGrid = [unit] (double t) { return unit > 0.0 ? std::ceil (t / unit - 1e-6) * unit : t; };
             if (b.next < now)
-                b.next = now + 0.05;
+                b.next = onGrid (now + 0.05);
             if (b.last >= 0.0 && b.next > b.last + iv)
-                b.next = std::max (now + 0.02, b.last + iv);     // interval just got shorter
+                b.next = onGrid (std::max (now + 0.02, b.last + iv));     // interval just got shorter
             while (b.next < end)
             {
                 fireBeat (which, b, b.next, now);

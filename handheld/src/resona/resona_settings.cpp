@@ -104,6 +104,7 @@ namespace kerf::resona::app
         panelSeconds = std::clamp (panelSeconds, 0, 600);
         stageHue = std::clamp (stageHue, -180, 180);
         stageSaturation = std::clamp (stageSaturation, 0, 200);
+        inputGainDb = std::clamp (inputGainDb, -12, 30);
         cleanName (input);
         cleanName (channels);
         for (auto& a : joyAxis) a = std::clamp (a, 0, 31);
@@ -131,6 +132,7 @@ namespace kerf::resona::app
           << "   # the picture for an external screen (HDMI): auto, dual (muOS: the controls on the handheld's screen, a try), window (a second window on a PC) or off\n";
         o << "stage_hue = " << stageHue << "   # HDMI stage: turn its colours round the colour wheel, degrees (-180 .. 180)\n";
         o << "stage_saturation = " << stageSaturation << "   # HDMI stage: colour strength in percent (0 grey, 100 as made, 200)\n";
+        o << "input_gain = " << inputGainDb << "   # the input's gain before everything, dB (-12 .. 30)\n";
         o << "panel_seconds = " << panelSeconds << "   # HDMI only: hide the controls on the big screen after this many quiet seconds (0 = never)\n";
         o << "joy_axis_lx = " << joyAxis[0] << "\n";
         o << "joy_axis_ly = " << joyAxis[1] << "\n";
@@ -163,6 +165,7 @@ namespace kerf::resona::app
             else if (key == "panel_seconds" && parseInt (value, i)) s.panelSeconds = i;
             else if (key == "stage_hue" && parseInt (value, i)) s.stageHue = i;
             else if (key == "stage_saturation" && parseInt (value, i)) s.stageSaturation = i;
+            else if (key == "input_gain" && parseInt (value, i)) s.inputGainDb = i;
             else if (key == "joy_axis_lx" && parseInt (value, i)) s.joyAxis[0] = i;
             else if (key == "joy_axis_ly" && parseInt (value, i)) s.joyAxis[1] = i;
             else if (key == "joy_axis_rx" && parseInt (value, i)) s.joyAxis[2] = i;
@@ -218,6 +221,9 @@ namespace kerf::resona::app
         o << "arpPat = " << (int) p.arpPat << "\n";
         o << "arpOn = " << (p.arpOn ? 1 : 0) << "\n";
         o << "inOn = " << (p.inOn ? 1 : 0) << "\n";
+        o << "chordFixed = " << (p.chordFixed ? 1 : 0) << "\n";
+        o << "bpm = " << p.bpm << "\n";
+        o << "chordBars = " << p.chordBars << "\n";
         for (int n = 0; n < kNodes; ++n)
         {
             const auto pos = map.position ((Node) n);
@@ -246,6 +252,14 @@ namespace kerf::resona::app
             else if (key == "arpPat" && parseInt (value, i)) s.p.arpPat = (ArpPattern) std::clamp (i, 0, (int) ArpPattern::random);
             else if (key == "arpOn" && parseBool (value, b)) s.p.arpOn = b;
             else if (key == "inOn" && parseBool (value, b)) s.p.inOn = b;
+            else if (key == "chordFixed" && parseBool (value, b)) s.p.chordFixed = b;
+            else if (key == "bpm" && parseInt (value, i)) s.p.bpm = i <= 0 ? 0 : std::clamp (i, kBpmMin, kBpmMax);
+            else if (key == "chordBars" && parseInt (value, i))
+            {
+                for (int c : kChordBarChoices)
+                    if (c == i)
+                        s.p.chordBars = i;
+            }
             else if (key == "arpDeg" && value.size() == s.p.arpDeg.size())
             {
                 std::array<bool, 7> deg {};
@@ -289,6 +303,9 @@ namespace kerf::resona::app
         else if (name == "engB") out = (float) (int) p.engB;
         else if (name == "arpOct") out = (float) p.arpOct;
         else if (name == "arpPat") out = (float) (int) p.arpPat;
+        else if (name == "chordFixed") out = p.chordFixed ? 1.0f : 0.0f;
+        else if (name == "bpm") out = (float) p.bpm;
+        else if (name == "chordBars") out = (float) p.chordBars;
         else return false;
         return true;
     }

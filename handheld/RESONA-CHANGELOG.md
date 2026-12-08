@@ -1,5 +1,19 @@
 # Resona changes
 
+## 0.1.8
+
+- **Chords that stay put**: SETTINGS > "chords" > "fixed". The chord no longer moves; the pads
+  sound the ticked "degrees" of the root's scale (only I: one note, always the same; more degrees:
+  more voices, up to four), and the arpeggio plays the same degrees. "wander" is the old way.
+- **A tempo**: SETTINGS > "tempo", "free" (as before) or 40 to 240 BPM. With a tempo, A's and B's
+  pulses are whole sixteenths on one grid (how many still comes from how far each is from life on
+  the map), the echo follows, and with "wander" the chord changes every 1 to 16 bars
+  ("chord every"), on the bar line.
+- **Input gain**: SETTINGS > "input gain", -12 to +30 dB before everything (`input_gain` in
+  `resona.cfg`).
+- The SETTINGS page scrolls; the map's title says "fixed" and the tempo when they are on.
+- Tried in the PC build and tests only.
+
 ## 0.1.7
 
 - **All in English, also outside the app**: the stage window on a PC is titled "Resona — stage"

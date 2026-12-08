@@ -307,7 +307,7 @@ KTEST (ResonaApp, ButtonsDoWhatTheHelpSays)
     r.press (Btn::Down);
     r.press (Btn::Left);                       // root: D -> C#
     EXPECT_EQ (r.app->params().root, 1);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < (int) SetupRow::arpDeg - (int) SetupRow::root; ++i)
         r.press (Btn::Down);                   // degrees
     EXPECT_EQ (r.app->setupRow(), (int) SetupRow::arpDeg);
     r.press (Btn::Right);

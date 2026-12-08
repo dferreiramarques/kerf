@@ -81,7 +81,17 @@ namespace kerf::resona
         // the one input (the web app's input node: X = pan, Y = gain)
         float inGx = 0.5f, inGy = 0.5f;
         bool inOn = true;
+        // Not in the web app. chordFixed: the chord never moves; the pads sound the ticked degrees
+        // of the root's scale (only I: one note). bpm: 0 = free (life's speed sets the pulse and the
+        // chords come every 5..18 s), else a sixteenth is 15 / bpm s and the chord changes every
+        // chordBars bars of four beats, on the bar line.
+        bool chordFixed = false;
+        int bpm = 0;
+        int chordBars = 4;
     };
+
+    constexpr int kBpmMin = 40, kBpmMax = 240;
+    constexpr int kChordBarChoices[] = { 1, 2, 4, 8, 16 };
 
     // D: what the constellation's geometry means.
     struct Derived
@@ -100,6 +110,8 @@ namespace kerf::resona
 
     inline float sizeSec (float v) noexcept { return 0.03f + v * 0.27f; }
     inline float beatUnit (float speed) noexcept { return 0.25f - 0.21f * speed; }
+    // The pulse's unit: life's speed, or a sixteenth at the tempo.
+    inline float beatUnit (const Params& p) noexcept { return p.bpm > 0 ? 15.0f / (float) p.bpm : beatUnit (p.speed); }
     inline int delaySteps (float v) noexcept
     {
         constexpr int steps[] = { 1, 2, 3, 4, 6, 8 };

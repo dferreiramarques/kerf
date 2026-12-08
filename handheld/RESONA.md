@@ -4,7 +4,7 @@ Resona is an ambient resynthesis instrument: it listens to a microphone and answ
 arpeggios, grains, a vocoder and a long reverb. This is its port from the web app to handhelds
 such as the Anbernic RG35XX H (muOS, aarch64, 640x480, two sticks), built on Kerf's handheld code.
 It is a program of its own, next to Kerf: its own launcher, package, settings and version
-(0.1.7). Kerf itself is not changed by it.
+(0.1.8). Kerf itself is not changed by it.
 
 **0.1.0 ran on an RG35XX H and stuttered; 0.1.1 played there without stutter. 0.1.2 (snapshots)
 has not been run on the device yet.** See "What has been tested".
@@ -34,9 +34,9 @@ The packages:
 
     SDL2_WIN=/path/to/SDL2-2.30.11/x86_64-w64-mingw32 bash handheld/tools/build-resona-release.sh
 
-gives `dist/Resona-handheld-0.1.7-windows-x64.zip` and
-`dist/Resona-handheld-0.1.7-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
-and `dist/SHA256SUMS-resona-0.1.7.txt`.
+gives `dist/Resona-handheld-0.1.8-windows-x64.zip` and
+`dist/Resona-handheld-0.1.8-portmaster-aarch64.zip` (with `resona_bench.aarch64` and `update.sh`),
+and `dist/SHA256SUMS-resona-0.1.8.txt`.
 
 ## Controls
 
@@ -61,7 +61,23 @@ The nodes are those of the web app, named in English: input, room, life, A, B, v
 space, echo, out and drift (files and scripts keep the web app's ids: entrada, sala, vida, A, B,
 voz, grao, espaco, eco, saida, deriva). As in the web app, how far nodes are from each other sets
 how fast things move. The SETTINGS page holds scale, root, voicing, both engines, the arpeggio, the input and its
-channels, and resetting the map.
+channels, and resetting the map; it scrolls (an arrow at the right edge says there is more).
+
+Three rows are not in the web app:
+- **chords**: "wander" (as in the web app: the chord moves on its own, pulled towards what the
+  input plays) or "fixed": the chord stays on the root; the pads and FM voices sound the ticked
+  "degrees" of the root's scale (I alone: one note; I, III and V: the triad; up to four notes, the
+  pads play the first three), and the arpeggio plays the same degrees. It changes only when you
+  change the root, the scale or the degrees.
+- **tempo**: "free" (life's X sets the pulse, chords come every 5 to 18 s) or 40 to 240 BPM. With a
+  tempo, the pulse's unit is a sixteenth note; engine A and B pulse every so many sixteenths (how
+  far each is from life on the map, 1 to 16, as before), on a common grid; the echo's time is in
+  sixteenths too.
+- **chord every**: with a tempo and "wander", the chord changes every 1, 2, 4, 8 or 16 bars of four
+  beats, on the bar line (a note the input insists on brings it to the next bar line).
+
+**input gain** (`input_gain` in `resona.cfg`, -12 to +30 dB) raises or lowers the input before
+everything: what is heard dry and what Resona listens to.
 
 ## An external screen (HDMI)
 
@@ -118,7 +134,7 @@ again. Without any input, or with entrada off, the internal seed plays.
 
 Next to the program: `resona.cfg` (audio buffer and rate, `usb_audio`, the input and its
 channels, button swaps, stick speed and deadzone, fullscreen, window scale, `power_save`, `stage`,
-`panel_seconds`, the pad's axes and buttons), `snapshots/` (the eight snapshots), `resona-state.txt` (the sound: every parameter and the place of each
+`panel_seconds`, `input_gain`, the pad's axes and buttons), `snapshots/` (the eight snapshots), `resona-state.txt` (the sound: every parameter and the place of each
 node, saved a second after a change and on quitting) and `resona-log.txt` (start-up, audio, and a line
 at 10 s and then every minute with the audio's share of one core, its worst block, the reverb
 thread's share, and how often the input ran short or over; the screens found, where the stage went and its share of a core). A scripted run (`--script`) saves nothing. On PortMaster `log.txt` also gets the launcher's output.

@@ -169,7 +169,7 @@ namespace kerf::resona
     void Chord::apply (const Params& p, int deg) noexcept
     {
         const int L = scaleDef (p.scale).size;
-        if (deg >= L || deg < 0)
+        if (deg >= L || deg < 0 || p.chordFixed)
             deg = 0;
         degree = deg;
 
@@ -179,11 +179,22 @@ namespace kerf::resona
         const auto v = voicingOf (p.voicing, c);
         for (int i = 0; i < 4; ++i)
             notes[i] = (float) (base + v[(size_t) i]);
+        noteCount = 4;
+
+        auto semis = [&] (int k) { return c.r + scaleNote (p.scale, deg + k) - scaleNote (p.scale, deg); };
+        if (p.chordFixed)
+        {
+            noteCount = 0;
+            for (int k = 0; k < L && noteCount < 4; ++k)
+                if (p.arpDeg[(size_t) k])
+                    notes[noteCount++] = (float) (base + semis (k));
+            if (noteCount == 0)
+                notes[noteCount++] = (float) base;
+        }
 
         // buildArp(): the chosen scale degrees counted from the chord's root, over arpOct octaves
         int sel[7];
         int ns = 0;
-        auto semis = [&] (int k) { return c.r + scaleNote (p.scale, deg + k) - scaleNote (p.scale, deg); };
         for (int k = 0; k < L; ++k)
             if (p.arpDeg[(size_t) k])
                 sel[ns++] = semis (k);

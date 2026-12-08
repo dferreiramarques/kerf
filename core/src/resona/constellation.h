@@ -140,7 +140,7 @@ namespace kerf::resona
         Derived derive (const Params& p) const noexcept
         {
             Derived d;
-            const float unit = beatUnit (p.speed);
+            const float unit = beatUnit (p);
             auto steps = [] (float x) { return std::max (1, std::min (16, (int) std::lround (x * 12.0f))); };
             d.stepsA = steps (distance (Node::vida, Node::A));
             d.stepsB = steps (distance (Node::vida, Node::B));

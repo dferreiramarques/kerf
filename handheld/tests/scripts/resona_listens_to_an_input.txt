@@ -14,10 +14,11 @@ press up
 press up
 press up
 press up
-expect row 12
+expect row 16
 expect channels mix 1+2
 press right
 expect channels 1
+press up
 press up
 press right
 frames 30

@@ -68,6 +68,7 @@ namespace kerf::resona
     {
         Params p;
         Derived d;
+        float inputTrim = 1.0f;             // the input's gain before everything (resona.cfg input_gain)
         bool inputPresent = false;          // false: the internal seed is listened to instead
     };
 
@@ -124,6 +125,7 @@ namespace kerf::resona
         void applyChord (float glide) noexcept;
         void setEngine (int which, EngineType type) noexcept;
         void lifeStep (double now) noexcept;
+        double chordTimeAfter (double now) noexcept;     // when the next chord comes (free or on the bar)
         void beats (double now, double end) noexcept;
         void fireBeat (int which, Beat& b, double when, double now) noexcept;
         void grainTick (double now) noexcept;

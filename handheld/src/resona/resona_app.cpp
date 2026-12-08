@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <iterator>
 
 #include "draw_util.h"
 #include "resona/resona_help.h"
@@ -123,9 +124,9 @@ namespace kerf::resona::app
 
         const char* rowLabel (int row)
         {
-            static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "engine A", "engine B", "arpeggio", "degrees",
-                                                             "octaves", "pattern", "arp volume", "input", "channels", "sound out", "screens", "aurora hue", "aurora colour",
-                                                             "reset the map" };
+            static const char* const labels[kSetupRows] = { "scale", "root", "voicing", "chords", "tempo", "chord every", "engine A", "engine B",
+                                                             "arpeggio", "degrees", "octaves", "pattern", "arp volume", "input", "input gain",
+                                                             "channels", "sound out", "screens", "aurora hue", "aurora colour", "reset the map" };
             return labels[std::clamp (row, 0, kSetupRows - 1)];
         }
 
@@ -241,6 +242,7 @@ namespace kerf::resona::app
         s.p = sound_.p;
         s.d = derived_;
         s.inputPresent = listener_.present();
+        s.inputTrim = std::pow (10.0f, (float) settings_.inputGainDb / 20.0f);
         if (force || ! everSent_ || std::memcmp (&s, &sent_, sizeof s) != 0)
         {
             engine_.setState (s);
@@ -418,6 +420,27 @@ namespace kerf::resona::app
             case SetupRow::scale: p.scale = cycle (p.scale, delta, kScales); break;
             case SetupRow::root: p.root = ((p.root + delta) % 12 + 12) % 12; break;
             case SetupRow::voicing: p.voicing = cycle (p.voicing, delta, kVoicings); break;
+            case SetupRow::chords: p.chordFixed = ! p.chordFixed; break;
+            case SetupRow::tempo:
+                // free, then 40 .. 240 BPM (left from 40 goes back to free)
+                if (p.bpm <= 0)
+                    p.bpm = delta > 0 ? 120 : 0;
+                else
+                    p.bpm = p.bpm + delta < kBpmMin ? 0 : std::min (kBpmMax, p.bpm + delta);
+                break;
+            case SetupRow::chordBars:
+            {
+                constexpr int n = (int) std::size (kChordBarChoices);
+                int at = 2;
+                for (int i = 0; i < n; ++i)
+                    if (kChordBarChoices[i] == p.chordBars)
+                        at = i;
+                p.chordBars = kChordBarChoices[std::clamp (at + delta, 0, n - 1)];
+                break;
+            }
+            case SetupRow::inputGain:
+                settings_.inputGainDb = std::clamp (settings_.inputGainDb + delta, -12, 30);
+                break;
             case SetupRow::engA: p.engA = cycle (p.engA, delta, kEngineTypes); break;
             case SetupRow::engB: p.engB = cycle (p.engB, delta, kEngineTypes); break;
             case SetupRow::arpOn: p.arpOn = ! p.arpOn; break;
@@ -778,8 +801,12 @@ namespace kerf::resona::app
         chordLabel (sound_.p.scale, st.chordDegree.load (std::memory_order_relaxed), label, sizeof label);
         int x = c.drawText (66, 5, noteName (rootPc), theme::text, 2) + 10;
         const bool follows = st.followsRoom.load (std::memory_order_relaxed);
-        std::string sub = std::string ("degree ") + label + " \xC2\xB7 " + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
-                          + " \xC2\xB7 " + (follows ? "follows the room" : "a life of its own");
+        std::string sub = sound_.p.chordFixed
+            ? std::string ("fixed \xC2\xB7 ") + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
+            : std::string ("degree ") + label + " \xC2\xB7 " + noteName (sound_.p.root) + " " + scaleName (sound_.p.scale)
+                  + " \xC2\xB7 " + (follows ? "follows the room" : "a life of its own");
+        if (sound_.p.bpm > 0)
+            sub += " \xC2\xB7 " + std::to_string (sound_.p.bpm) + " BPM";
         c.drawText (x, 9, sub, theme::textDim, 1);
 
         kerf::ui::drawPill (c, 482, 5, 34, 16, "MAP", page_ == Page::nodes);
@@ -961,7 +988,17 @@ namespace kerf::resona::app
         {
             case SetupRow::scale: return scaleName (p.scale);
             case SetupRow::root: return noteName (p.root);
-            case SetupRow::voicing: return voicingName (p.voicing);
+            case SetupRow::voicing: return p.chordFixed ? std::string ("(degrees)") : std::string (voicingName (p.voicing));
+            case SetupRow::chords: return p.chordFixed ? "fixed" : "wander";
+            case SetupRow::tempo: return p.bpm > 0 ? std::to_string (p.bpm) + " BPM" : std::string ("free");
+            case SetupRow::chordBars:
+                if (p.chordFixed)
+                    return "never (fixed)";
+                if (p.bpm <= 0)
+                    return "5-18 s (free)";
+                return std::to_string (p.chordBars) + (p.chordBars == 1 ? " bar" : " bars");
+            case SetupRow::inputGain:
+                return (settings_.inputGainDb > 0 ? "+" : "") + std::to_string (settings_.inputGainDb) + " dB";
             case SetupRow::engA: return engineLabel (p.engA);
             case SetupRow::engB: return engineLabel (p.engB);
             case SetupRow::arpOn: return p.arpOn ? "on" : "off";
@@ -1002,9 +1039,14 @@ namespace kerf::resona::app
     void ResonaApp::drawSetup (Canvas& c)
     {
         const int rowH = 24, y0 = 32;
-        for (int r = 0; r < kSetupRows; ++r)
+        if (setupRow_ < setupTop_)
+            setupTop_ = setupRow_;
+        if (setupRow_ >= setupTop_ + kSetupVisible)
+            setupTop_ = setupRow_ - kSetupVisible + 1;
+        setupTop_ = std::clamp (setupTop_, 0, std::max (0, kSetupRows - kSetupVisible));
+        for (int r = setupTop_; r < std::min (kSetupRows, setupTop_ + kSetupVisible); ++r)
         {
-            const int y = y0 + r * rowH;
+            const int y = y0 + (r - setupTop_) * rowH;
             const bool sel = r == setupRow_;
             if (sel)
                 c.fillRect (4, y - 3, kScreenW - 8, rowH - 2, theme::panelHi);
@@ -1036,7 +1078,13 @@ namespace kerf::resona::app
             }
         }
 
-        const int yb = y0 + kSetupRows * rowH + 4;
+        // more rows above or below: a small arrow at the right edge
+        if (setupTop_ > 0)
+            c.fillTriangle (624, y0 + 8, 634, y0 + 8, 629, y0 + 2, theme::textDim);
+        if (setupTop_ + kSetupVisible < kSetupRows)
+            c.fillTriangle (624, y0 + (kSetupVisible - 1) * rowH + 6, 634, y0 + (kSetupVisible - 1) * rowH + 6, 629, y0 + (kSetupVisible - 1) * rowH + 12, theme::textDim);
+
+        const int yb = y0 + kSetupVisible * rowH + 4;
         c.hline (0, yb, kScreenW, theme::border);
         c.drawText (14, yb + 8, listener_.available() ? listener_.statusText() : "No audio inputs: Resona listens to its seed.",
                     theme::textDim, 1);

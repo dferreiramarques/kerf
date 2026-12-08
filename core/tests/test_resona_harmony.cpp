@@ -303,3 +303,25 @@ KTEST (ResonaConstellation, DerivaSweepsTowardsACorner)
     c.step (p, 0.016f);
     EXPECT_NEAR (c.derive (p).charPcm, 1.0, 1e-5);
 }
+
+KTEST (ResonaHarmony, FixedChordSoundsTheTickedDegrees)
+{
+    Params p;                                                // D minor
+    p.chordFixed = true;
+    p.arpDeg = { true, false, false, false, false, false, false };
+    Chord ch;
+    ch.apply (p, 4);                                         // asked for V: fixed stays on I
+    EXPECT_EQ (ch.degree, 0);
+    EXPECT_EQ (ch.noteCount, 1);
+    EXPECT_NEAR (ch.notes[0], 50.0, 1e-6);                   // D3, one note
+
+    p.arpDeg = { true, false, true, false, true, false, false };
+    ch.apply (p, 0);
+    EXPECT_EQ (ch.noteCount, 3);
+    EXPECT_NEAR (ch.notes[1], 53.0, 1e-6);                   // F
+    EXPECT_NEAR (ch.notes[2], 57.0, 1e-6);                   // A
+
+    p.chordFixed = false;
+    ch.apply (p, 0);
+    EXPECT_EQ (ch.noteCount, 4);                             // the voicing again
+}

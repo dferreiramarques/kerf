@@ -264,3 +264,52 @@ KTEST (ResonaEngineAll, ScaleChangeRestartsTheHarmony)
     EXPECT_EQ (e->status().chords.load(), before + 1);
     EXPECT_EQ (e->status().chordDegree.load(), 0);
 }
+
+KTEST (ResonaEngineAll, FixedChordNeverMoves)
+{
+    EngineState s = defaultState (false);
+    s.p.speed = 1.0f;                        // would change chords every ~5 s
+    s.p.chordFixed = true;
+    auto e = std::make_unique<ResonaEngine>();
+    e->prepare (kRate, 21, s);
+    run (*e, 1.0, 1024);
+    const uint32_t before = e->status().chords.load();
+    run (*e, 40.0, 1024);
+    EXPECT_EQ (e->status().chords.load(), before);
+    EXPECT_EQ (e->status().chordDegree.load(), 0);
+}
+
+KTEST (ResonaEngineAll, TempoSetsPulsesAndChordBars)
+{
+    EngineState s = defaultState (false);
+    s.p.bpm = 120;                           // a sixteenth = 0.125 s, a bar = 2 s
+    s.p.chordBars = 1;
+    Constellation c;
+    s.d = c.derive (s.p);
+    EXPECT_NEAR (s.d.beatA, s.d.stepsA * 0.125, 1e-6);
+    auto e = std::make_unique<ResonaEngine>();
+    e->prepare (kRate, 5, s);
+    run (*e, 1.0, 480);
+    const uint32_t before = e->status().chords.load();
+    run (*e, 20.0, 480);
+    EXPECT_NEAR ((double) (e->status().chords.load() - before), 10.0, 1.0);
+    EXPECT_NEAR ((double) e->status().beats[0].load(), 21.0 / s.d.beatA, 2.0);
+}
+
+KTEST (ResonaEngineAll, InputTrimScalesTheInput)
+{
+    std::vector<float> in ((size_t) (2.0 * kRate));
+    for (size_t i = 0; i < in.size(); ++i)
+        in[i] = 0.05f * std::sin (6.2831853f * 220.0f * (float) i / (float) kRate);
+    auto level = [&] (float trim) {
+        EngineState s = defaultState (true);
+        s.p.drywet = 0.0f;
+        s.inputTrim = trim;
+        auto e = std::make_unique<ResonaEngine>();
+        e->prepare (kRate, 3, s);
+        return rms (run (*e, 2.0, 256, in.data()), (size_t) kRate * 2);
+    };
+    const double one = level (1.0f), two = level (2.0f);
+    EXPECT (one > 0.005);
+    EXPECT_NEAR (two / one, 2.0, 0.1);
+}

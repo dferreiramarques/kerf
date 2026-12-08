@@ -53,11 +53,13 @@ namespace kerf::resona
         int degree = 0;
         float root = 50;                 // chordRoot, MIDI
         float notes[4] = {};             // chordNotes (the voicing), MIDI
+        int noteCount = 4;               // how many of notes[] are used (fixed chord: the ticked degrees, up to 4)
         int arpCount = 0;
         float arp[21] = {};              // arpTones: up to 7 degrees x 3 octaves, sorted
         char label[8] = "I";
 
-        // applyChord(): computes everything for `degree` with the parameters in p.
+        // applyChord(): computes everything for `degree` with the parameters in p. With
+        // p.chordFixed the degree is always I and the notes are the ticked degrees.
         void apply (const Params& p, int degree) noexcept;
     };
 }
