@@ -198,6 +198,10 @@ The handheld port is not part of that workflow. Its PortMaster and Windows packa
 with `v` runs the workflow above, which would fail for a handheld version, so give handheld releases a tag
 with another prefix, for example `handheld-0.5.0`.
 
+## Privacy
+
+Nothing you create is sent to a server: your data stays in your browser. Privacy policy: <https://kerf.monco.io/privacy.html>
+
 ## License
 
 MIT License - See LICENSE file for details
