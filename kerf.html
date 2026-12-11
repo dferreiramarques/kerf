@@ -6158,6 +6158,19 @@
             populateMicList();
         }
 
+        // Ao arrancar sem sample, o Kerf não fica vazio: carrega uma voz a dizer "Hello World"
+        // (samples/hello-world.wav, feito com o text-to-speech do Windows).
+        (async () => {
+            try {
+                const res = await fetch('samples/hello-world.wav');
+                if (!res.ok || state.audioBuffer) return;
+                const arrayBuffer = await res.arrayBuffer();
+                if (!state.audioBuffer) await loadAudioFromArrayBuffer(arrayBuffer, 'hello-world.wav');
+            } catch (err) {
+                console.warn('Default sample not loaded:', err);
+            }
+        })();
+
         document.getElementById('saveBtn').addEventListener('click', saveProject);
         document.getElementById('loadBtn').addEventListener('click', loadProject);
 

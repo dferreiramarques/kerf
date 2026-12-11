@@ -13,7 +13,7 @@ const DIST = path.join(ROOT, 'src-tauri', 'dist');
 // kerf.html na raiz do repo (index.html aí é a landing page de marketing).
 const RENAMES = { 'kerf.html': 'index.html' };
 const FILES = ['kerf.html', 'manifest.json'];
-const DIRS = ['vendor'];
+const DIRS = ['vendor', 'samples'];
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });

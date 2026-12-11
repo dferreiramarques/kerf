@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Kerf (browser and desktop app):
+
+- Kerf opens with a sample already loaded: a voice saying "Hello World" (`samples/hello-world.wav`)
+
 ## 0.1.1 (Beta)
 
 Kerf (browser and desktop app):
