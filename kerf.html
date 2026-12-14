@@ -435,33 +435,40 @@
         .pedal.pedal-dragging { opacity: 0.6; }
         .pedal.pedal-dragging .pedal-title { cursor: grabbing; }
 
-        /* Quadro "Add": os pedais que estão fora da pedalboard */
+        /* Quadro "Add": um footswitch "+" (como o Bypass) que abre a lista dos pedais fora da pedalboard */
         .pedal.pedal-add[hidden] { display: none; }
-        .pedal-add-list {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            width: 100%;
-            overflow-y: auto;
-        }
-        .pedal-add-item {
-            height: 22px;
-            padding: 0 6px;
-            border-radius: var(--f-r4);
-            border: 1px solid rgba(0, 0, 0, 0.5);
-            background: linear-gradient(180deg, #2a2f3a 0%, #1a1f2a 100%);
-            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
-            color: #ffffff;
-            font-size: 10px;
-            font-weight: 600;
+        .pedal-footswitch.pedal-add-btn {
+            padding: 0;
             font-family: inherit;
-            text-align: left;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            font-size: 26px;
+            font-weight: 400;
+            line-height: 1;
+            letter-spacing: 0;
+        }
+        .pedal-footswitch.pedal-add-btn:focus-visible { outline: 2px solid var(--f-brand); outline-offset: 2px; }
+        /* Modal "Add a pedal": cada pedal disponível é um mini pedal com a sua cor */
+        .pedal-pick-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            width: 100%;
+            margin-top: 10px;
+        }
+        .pedal-pick {
+            padding: 14px 10px 12px;
+            gap: 4px;
+            font-family: inherit;
+            text-align: center;
             cursor: pointer;
         }
-        .pedal-add-item:hover { border-color: rgba(255, 255, 255, 0.4); }
+        .pedal-pick:hover { border-color: rgba(255, 255, 255, 0.4); }
+        .pedal-pick:focus-visible { outline: 2px solid var(--f-brand); outline-offset: 2px; }
+        .pedal-pick .pedal-title { font-size: 11px; }
+        .pedal-pick-desc {
+            font-size: 10px;
+            line-height: 1.35;
+            color: rgba(255, 255, 255, 0.65);
+        }
 
         /* Botão "todos os controlos" no canto de um pedal monco (ao lado do ×) */
         .pedal-more {
@@ -491,12 +498,12 @@
             max-width: 94vw;
         }
         .mfx-editor::backdrop { background: rgba(0, 0, 0, 0.55); }
-        .mfx-editor .pedal {
+        .mfx-editor > .pedal {
             width: min(600px, 94vw);
             padding: 20px 22px 22px;
             gap: 6px;
         }
-        .mfx-editor .pedal-title { font-size: 13px; }
+        .mfx-editor > .pedal > .pedal-title { font-size: 13px; }
         .mfx-editor .pedal-knobs {
             flex-wrap: wrap;
             gap: 14px 18px;
@@ -2458,13 +2465,13 @@
 
                     <!-- MASTER BYPASS PEDAL -->
                     <!-- ADICIONAR: os pedais tirados da pedalboard (aparece só quando há algum) -->
-                    <div class="pedal grey pedal-add" id="addPedalTile" hidden>
+                    <div class="pedal grey pedal-add" id="addPedalTile" style="justify-content: center;" hidden>
                         <div class="pedal-screw tl"></div>
                         <div class="pedal-screw tr"></div>
                         <div class="pedal-screw bl"></div>
                         <div class="pedal-screw br"></div>
                         <div class="pedal-title">Add</div>
-                        <div class="pedal-add-list" role="group" aria-label="Pedals to add"></div>
+                        <button type="button" class="pedal-footswitch pedal-add-btn" id="addPedalBtn" aria-haspopup="dialog" aria-label="Add a pedal" title="Add a pedal">+</button>
                     </div>
 
                     <div class="pedal grey" id="bypassPedal" style="justify-content: center;">
@@ -4399,12 +4406,44 @@
                 const el = pedalEl(id);
                 if (el) addTile.parentNode.insertBefore(el, addTile);
             }
-            const out = knownPedalIds().filter(id => !chain.includes(id) && pedalEl(id));
-            const list = addTile.querySelector('.pedal-add-list');
-            list.innerHTML = out.map(id => `<button type="button" class="pedal-add-item" data-id="${escHtml(id)}">+ ${escHtml(pedalName(id))}</button>`).join('');
-            list.querySelectorAll('.pedal-add-item').forEach(b => b.addEventListener('click', () => addToChain(b.dataset.id)));
-            addTile.hidden = out.length === 0;
+            addTile.hidden = pedalsToAdd().length === 0;
         }
+
+        // Os pedais fora da pedalboard, pela ordem do catálogo
+        const pedalsToAdd = () => knownPedalIds().filter(id => !effectsChain().includes(id) && pedalEl(id));
+
+        function pedalDef(id) {
+            return KERF_PEDALS[id] ? kerfDef(id) : moncoPedalDefs().find(d => d.id === id);
+        }
+
+        function openAddPedal() {
+            const ids = pedalsToAdd();
+            if (!ids.length) return;
+            const dlg = document.getElementById('mfxEditor');
+            dlg.setAttribute('aria-label', 'Add a pedal');
+            dlg.innerHTML = `<div class="pedal grey">
+                <div class="pedal-screw tl"></div><div class="pedal-screw tr"></div>
+                <div class="pedal-screw bl"></div><div class="pedal-screw br"></div>
+                <button type="button" class="mfx-close">Close</button>
+                <div class="pedal-title">Add a pedal</div>
+                <div class="pedal-pick-grid">${ids.map((id) => {
+                    const def = pedalDef(id);
+                    return `<button type="button" class="pedal ${escHtml(def.color)} pedal-pick" data-id="${escHtml(id)}">
+                        <span class="pedal-title">${escHtml(def.fullName)}</span>
+                        <span class="pedal-pick-desc">${escHtml(def.description)}</span>
+                    </button>`;
+                }).join('')}</div>
+            </div>`;
+            dlg.querySelector('.mfx-close').addEventListener('click', () => dlg.close());
+            dlg.querySelectorAll('.pedal-pick').forEach((b) => b.addEventListener('click', () => {
+                dlg.close();
+                addToChain(b.dataset.id);
+            }));
+            dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };   // clique fora do pedal
+            dlg.showModal();
+            dlg.querySelector('.pedal-pick').focus();
+        }
+        document.getElementById('addPedalBtn').addEventListener('click', openAddPedal);
 
         function addToChain(id) {
             const chain = effectsChain();
