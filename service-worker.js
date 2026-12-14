@@ -1,11 +1,12 @@
 // Kerf Service Worker (anteriormente Spliiice)
 // Enables offline functionality and caching for PWA
 
-const CACHE_NAME = 'kerf-v7';
+const CACHE_NAME = 'kerf-v8';
 const urlsToCache = [
   './kerf.html',
   './manifest.json',
   './vendor/jszip.min.js',
+  './vendor/monco-fx.js',
   './samples/hello-world.wav'
 ];
 

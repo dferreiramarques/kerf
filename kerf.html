@@ -2462,6 +2462,8 @@
     </div>
 
     <script src="vendor/jszip.min.js" onerror="console.warn('JSZip not loaded')"></script>
+    <!-- Motor de efeitos monco-fx (WebAssembly embutido). Atualizar: copiar bin/wasm/monco-fx.js do repo monco-fx. -->
+    <script src="vendor/monco-fx.js" onerror="console.warn('monco-fx engine not loaded')"></script>
     <!-- Bundle dos JS guests de @tauri-apps/plugin-dialog e @tauri-apps/plugin-fs.
          Estes pacotes só existem como ES module (sem build UMD/global), por isso são
          pré-bundlados com esbuild (npm run build:vendor-plugins) em vez de importados
@@ -3836,27 +3838,7 @@
             }
 
             // Apply effects chain
-            if (!state.effects.bypass) {
-                // 1. Compressor
-                if (state.effects.compressor.enabled && state.effects.compressor.mix > 0) {
-                    audioData = applyCompressor(audioData, state.effects.compressor.ratio, state.effects.compressor.mix);
-                }
-
-                // 2. Overdrive
-                if (state.effects.overdrive.enabled && state.effects.overdrive.mix > 0) {
-                    audioData = applyOverdrive(audioData, state.effects.overdrive.drive, state.effects.overdrive.mix);
-                }
-
-                // 3. Decimator
-                if (state.effects.decimator.enabled && state.effects.decimator.mix > 0) {
-                    audioData = applyDecimator(audioData, state.effects.decimator.bits, state.effects.decimator.mix);
-                }
-
-                // 4. Reverb
-                if (state.effects.reverb.enabled && state.effects.reverb.mix > 0) {
-                    audioData = applyReverb(audioData, state.effects.reverb.mode, state.effects.reverb.mix);
-                }
-            }
+            audioData = applyEffects(audioData);
 
             // Create new buffer from processed data
             const newBuffer = ctx.createBuffer(1, audioData.length, state.audioBuffer.sampleRate);
@@ -3868,8 +3850,78 @@
         // (stopSlice consolidada mais abaixo — esta duplicata foi removida)
 
         // === EFFECTS PROCESSING ===
+        // Os pedais correm no motor monco-fx (vendor/monco-fx.js, WebAssembly; ver
+        // github.com/dferreiramarques/monco-fx). Os pedais kerf.* são o porte exato das funções
+        // apply* abaixo, que ficam como fallback se o motor não carregar.
+        const moncoFx = { module: null, pedals: {}, ptr: 0, cap: 0 };
+        const MONCO_FX_CHAIN = [   // mesma ordem que o fallback em JS
+            ['compressor', 'kerf.comp',   fx => [fx.ratio, fx.mix]],
+            ['overdrive',  'kerf.drive',  fx => [fx.drive, fx.mix]],
+            ['decimator',  'kerf.bits',   fx => [fx.bits, fx.mix]],
+            // o estado guarda o mix do reverb em 0..50; o pedal recebe o knob 0..100
+            ['reverb',     'kerf.reverb', fx => [fx.mode === 'long' ? 1 : 0, fx.mix * 2]],
+        ];
+
+        function initMoncoFx() {
+            if (typeof MoncoFX !== 'function') { console.warn('monco-fx engine not loaded; using JS effects'); return; }
+            MoncoFX().then((m) => {
+                moncoFx.module = m;
+                console.info(`monco-fx engine ${m.UTF8ToString(m._mfx_version())}`);
+            }).catch((e) => console.warn('monco-fx engine failed to start; using JS effects', e));
+        }
+        initMoncoFx();
+
+        function moncoFxPedal(id, sampleRate) {
+            const m = moncoFx.module;
+            let p = moncoFx.pedals[id];
+            if (!p) {
+                const len = m.lengthBytesUTF8(id) + 1, s = m._malloc(len);
+                m.stringToUTF8(id, s, len);
+                const handle = m._mfx_create(s, sampleRate);
+                m._free(s);
+                if (!handle) return 0;
+                p = moncoFx.pedals[id] = { handle, sampleRate };
+            } else if (p.sampleRate !== sampleRate) {
+                m._mfx_set_sample_rate(p.handle, sampleRate);
+                p.sampleRate = sampleRate;
+            }
+            return p.handle;
+        }
+
+        // Corre a cadeia no motor. Devolve um Float32Array, ou null se o motor não estiver pronto.
+        function applyEffectsMoncoFx(audioData, sampleRate) {
+            const m = moncoFx.module;
+            if (!m) return null;
+            const n = audioData.length;
+            if (n === 0) return new Float32Array(0);
+            const handles = [];
+            for (const [key, id, params] of MONCO_FX_CHAIN) {
+                const fx = state.effects[key];
+                if (!fx.enabled || !(fx.mix > 0)) continue;
+                const h = moncoFxPedal(id, sampleRate);
+                if (!h) return null;
+                handles.push([h, params(fx)]);
+            }
+            if (n > moncoFx.cap) {
+                if (moncoFx.ptr) m._free(moncoFx.ptr);
+                moncoFx.ptr = m._malloc(n * 4);
+                moncoFx.cap = n;
+            }
+            // HEAPF32 é relido a cada uso: muda quando a memória do wasm cresce
+            m.HEAPF32.set(audioData, moncoFx.ptr >> 2);
+            for (const [h, values] of handles) {
+                values.forEach((v, i) => m._mfx_set_param(h, i, v));
+                m._mfx_reset(h);
+                m._mfx_process(h, moncoFx.ptr, n);   // a slice inteira de uma vez (Comp e Reverb são offline)
+            }
+            return m.HEAPF32.slice(moncoFx.ptr >> 2, (moncoFx.ptr >> 2) + n);
+        }
+
         function applyEffects(audioData) {
             if (state.effects.bypass) return audioData;
+
+            const viaEngine = applyEffectsMoncoFx(audioData, state.audioBuffer.sampleRate);
+            if (viaEngine) return viaEngine;
 
             let data = [...audioData];
 
