@@ -3991,41 +3991,130 @@
 
         // Cache das slices já processadas: os pedais monco custam dezenas de ms por segundo de áudio,
         // e a mesma slice com os mesmos efeitos dá sempre o mesmo resultado (cada pedal é reposto a zero).
-        const sliceFxCache = { source: null, map: new Map() };
-        const SLICE_FX_CACHE_MAX = 128;
+        // Com pedais monco na cadeia o processamento corre num Web Worker (vendor/monco-fx-worker.js):
+        // tocar nunca espera pelo motor. Enquanto a versão nova não chega toca a última que houver
+        // para essa slice (ou o som seco), e o worker vai calculando todas as slices em fundo.
+        const sliceFxCache = { source: null, map: new Map(), latest: new Map() };   // latest: "início:fim" → último buffer
+        const SLICE_FX_CACHE_MAX = 256;
+        const fxWorker = { w: null, ready: false, job: null, seq: 0, priority: -1 };
 
-        function applyEffectsToSlice(sliceIdx) {
+        function sliceFxRange(sliceIdx) {
             const slice = state.slices[sliceIdx];
-            const startSample = Math.floor(slice.start * state.audioBuffer.sampleRate);
-            const endSample = Math.ceil(slice.end * state.audioBuffer.sampleRate);
+            const sr = state.audioBuffer.sampleRate;
+            return { start: Math.floor(slice.start * sr), end: Math.ceil(slice.end * sr) };
+        }
 
+        function sliceFxKey(r) {
+            return `${r.start}:${r.end}:${moncoFx.module ? 'mfx' : 'js'}:${JSON.stringify(state.effects)}`;
+        }
+
+        function sliceFxCheckSource() {
             if (sliceFxCache.source !== state.audioBuffer) {
                 sliceFxCache.source = state.audioBuffer;
                 sliceFxCache.map.clear();
+                sliceFxCache.latest.clear();
             }
-            const cacheKey = `${startSample}:${endSample}:${moncoFx.module ? 'mfx' : 'js'}:${JSON.stringify(state.effects)}`;
-            const cached = sliceFxCache.map.get(cacheKey);
-            if (cached) return cached;
-            
-            const ctx = initAudioContext();
-            const rawData = state.audioBuffer.getChannelData(0);
-            let audioData = [];
-            
-            for (let i = startSample; i < endSample; i++) {
-                audioData.push(rawData[i] || 0);
-            }
-
-            // Apply effects chain
-            audioData = applyEffects(audioData);
-
-            // Create new buffer from processed data
-            const newBuffer = ctx.createBuffer(1, audioData.length, state.audioBuffer.sampleRate);
-            newBuffer.getChannelData(0).set(audioData);
-
-            if (sliceFxCache.map.size >= SLICE_FX_CACHE_MAX) sliceFxCache.map.clear();
-            sliceFxCache.map.set(cacheKey, newBuffer);
-            return newBuffer;
         }
+
+        function sliceFxStore(key, r, samples, sampleRate) {
+            const buffer = new AudioBuffer({ length: Math.max(1, samples.length), sampleRate, numberOfChannels: 1 });
+            buffer.getChannelData(0).set(samples);
+            const map = sliceFxCache.map;
+            if (map.size >= SLICE_FX_CACHE_MAX) map.delete(map.keys().next().value);   // sai a mais antiga
+            map.set(key, buffer);
+            sliceFxCache.latest.set(`${r.start}:${r.end}`, buffer);
+            return buffer;
+        }
+
+        // A cadeia tem pedais monco e o worker está pronto?
+        function fxUsesWorker() {
+            return fxWorker.ready && !!moncoFx.module && !state.effects.bypass
+                && moncoFxSteps().some(([id]) => id.startsWith('monco.'));
+        }
+
+        function applyEffectsToSlice(sliceIdx) {
+            sliceFxCheckSource();
+            const r = sliceFxRange(sliceIdx);
+            const key = sliceFxKey(r);
+            const cached = sliceFxCache.map.get(key);
+            if (cached) return cached;
+
+            const sr = state.audioBuffer.sampleRate;
+            const raw = state.audioBuffer.getChannelData(0);
+            if (fxUsesWorker()) {
+                fxPump(sliceIdx);
+                const stale = sliceFxCache.latest.get(`${r.start}:${r.end}`);
+                if (stale) return stale;
+                const dry = new AudioBuffer({ length: Math.max(1, r.end - r.start), sampleRate: sr, numberOfChannels: 1 });
+                dry.getChannelData(0).set(raw.subarray(r.start, Math.min(r.end, raw.length)));
+                return dry;
+            }
+
+            const audioData = applyEffects(Array.from(raw.subarray(r.start, r.end), (v) => v || 0));
+            return sliceFxStore(key, r, audioData, sr);
+        }
+
+        function fxStartWorker() {
+            if (fxWorker.w || typeof Worker !== 'function') return;
+            try {
+                const w = new Worker('vendor/monco-fx-worker.js');
+                w.onmessage = (e) => {
+                    const msg = e.data;
+                    if (msg.type === 'ready') { fxWorker.ready = true; fxPump(); }
+                    else if (msg.type === 'error') fxStopWorker(msg.message);
+                    else if (msg.type === 'done') fxJobDone(msg);
+                };
+                w.onerror = (e) => fxStopWorker(e.message);
+                fxWorker.w = w;
+            } catch (err) {
+                fxStopWorker(err.message);   // p.ex. aberto como file://: tudo síncrono como antes
+            }
+        }
+
+        function fxStopWorker(reason) {
+            console.warn('monco-fx worker unavailable; effects run on the main thread', reason || '');
+            if (fxWorker.w) fxWorker.w.terminate();
+            Object.assign(fxWorker, { w: null, ready: false, job: null });
+        }
+
+        // Manda ao worker a próxima slice em falta: primeiro a que foi pedida para tocar,
+        // depois as restantes slices ativas (se forem poucas o suficiente para caberem na cache).
+        function fxPump(priorityIdx) {
+            if (priorityIdx !== undefined) fxWorker.priority = priorityIdx;
+            if (fxWorker.job || !state.audioBuffer || !state.slices.length || !fxUsesWorker()) return;
+            sliceFxCheckSource();
+            const missing = (i) => {
+                const s = state.slices[i];
+                return s && s.enabled !== false && !sliceFxCache.map.has(sliceFxKey(sliceFxRange(i)));
+            };
+            let idx = -1;
+            if (fxWorker.priority >= 0 && missing(fxWorker.priority)) idx = fxWorker.priority;
+            fxWorker.priority = -1;
+            if (idx < 0 && state.slices.length <= SLICE_FX_CACHE_MAX) {
+                for (let i = 0; i < state.slices.length; i++) if (missing(i)) { idx = i; break; }
+            }
+            if (idx < 0) return;
+            const r = sliceFxRange(idx);
+            const raw = state.audioBuffer.getChannelData(0);
+            const samples = new Float32Array(Math.max(0, r.end - r.start));
+            samples.set(raw.subarray(r.start, Math.min(r.end, raw.length)));
+            const sr = state.audioBuffer.sampleRate;
+            fxWorker.job = { id: ++fxWorker.seq, key: sliceFxKey(r), r, sr, source: state.audioBuffer };
+            fxWorker.w.postMessage({ type: 'process', id: fxWorker.seq, sampleRate: sr, steps: moncoFxSteps(), samples }, [samples.buffer]);
+        }
+
+        function fxJobDone(msg) {
+            const job = fxWorker.job;
+            fxWorker.job = null;
+            if (job && job.id === msg.id && job.source === state.audioBuffer) sliceFxStore(job.key, job.r, msg.samples, job.sr);
+            fxPump();
+        }
+
+        // Qualquer mexida nos pedais (knobs, switches, ordem, add/remove, diálogo ⋯) pede o recálculo
+        // em fundo; o pump só trabalha se a cadeia mudou de facto.
+        let fxPumpTimer = 0;
+        const fxPumpSoon = () => { clearTimeout(fxPumpTimer); fxPumpTimer = setTimeout(() => fxPump(), 150); };
+        ['input', 'change', 'pointerup', 'keyup', 'drop', 'click'].forEach((t) => document.addEventListener(t, fxPumpSoon, true));
 
         // (stopSlice consolidada mais abaixo — esta duplicata foi removida)
 
@@ -4058,6 +4147,7 @@
                 moncoFx.catalog = JSON.parse(m.UTF8ToString(m._mfx_catalog_json()));
                 console.info(`monco-fx engine ${moncoFx.catalog.engine}`);
                 renderMoncoPedals();
+                fxStartWorker();
             }).catch((e) => console.warn('monco-fx engine failed to start; using JS effects', e));
         }
 
@@ -4374,20 +4464,7 @@
             if (!m) return null;
             const n = audioData.length;
             if (n === 0) return new Float32Array(0);
-            const steps = [];   // [id, [[índice do parâmetro, valor], ...]], pela ordem da cadeia
-            for (const id of effectsChain()) {
-                const kerf = KERF_PEDALS[id];
-                if (kerf) {
-                    const fx = state.effects[kerf.key];
-                    if (fx.enabled && fx.mix > 0) steps.push([id, kerf.params(fx).map((v, i) => [i, v])]);
-                    continue;
-                }
-                const def = moncoPedalDefs().find(d => d.id === id);
-                const st = state.effects.monco && state.effects.monco[id];
-                if (!def || !st || !st.enabled) continue;
-                moncoPedalState(def);
-                steps.push([id, def.params.map((q, i) => [i, st.params[q.id]]).filter(([i]) => !def.params[i].hidden)]);
-            }
+            const steps = moncoFxSteps();
             const handles = [];
             for (const [id, values] of steps) {
                 const h = moncoFxPedal(id, sampleRate);
@@ -4407,6 +4484,25 @@
                 m._mfx_process(h, moncoFx.ptr, n);   // a slice inteira de uma vez (Comp e Reverb são offline)
             }
             return m.HEAPF32.slice(moncoFx.ptr >> 2, (moncoFx.ptr >> 2) + n);
+        }
+
+        // A cadeia ativa para o motor: [id, [[índice do parâmetro, valor], ...]], pela ordem do rack
+        function moncoFxSteps() {
+            const steps = [];
+            for (const id of effectsChain()) {
+                const kerf = KERF_PEDALS[id];
+                if (kerf) {
+                    const fx = state.effects[kerf.key];
+                    if (fx.enabled && fx.mix > 0) steps.push([id, kerf.params(fx).map((v, i) => [i, v])]);
+                    continue;
+                }
+                const def = moncoPedalDefs().find(d => d.id === id);
+                const st = state.effects.monco && state.effects.monco[id];
+                if (!def || !st || !st.enabled) continue;
+                moncoPedalState(def);
+                steps.push([id, def.params.map((q, i) => [i, st.params[q.id]]).filter(([i]) => !def.params[i].hidden)]);
+            }
+            return steps;
         }
 
         function applyEffects(audioData) {
@@ -4540,6 +4636,7 @@
             const list = document.getElementById('slicesList');
             list.innerHTML = '';
             document.getElementById('sliceCount').textContent = state.slices.length;
+            fxPump();   // pré-calcula em fundo as slices novas (só com pedais monco na cadeia)
 
             state.slices.forEach((slice, idx) => {
                 const item = document.createElement('div');

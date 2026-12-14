@@ -7,6 +7,7 @@ const urlsToCache = [
   './manifest.json',
   './vendor/jszip.min.js',
   './vendor/monco-fx.js',
+  './vendor/monco-fx-worker.js',
   './samples/hello-world.wav'
 ];
 
