@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "WaveformDisplay.h"
 #include "KerfLookAndFeel.h"
+#include "UpdateCheck.h"
 
 // Native JUCE GUI (kept, not replaced by a WebView - see the plan's 2026-08-21 update). Waveform
 // click/double-click and the slice index stepper both drive the same "selected slice" state on
@@ -25,6 +26,7 @@ private:
     void selectSlice (int index);
     void loadSliderValuesFromCurrentSlice();
     void updateCurrentSlice (const std::function<void (Slice&)>& mutator, bool liveRetrigger);
+    void showUpdateNoticeIfNeeded();
 
     KerfLookAndFeel lookAndFeel;
     KerfAudioProcessor& processor;
@@ -33,6 +35,14 @@ private:
     juce::TextButton importButton { "Import Audio File..." };
     juce::Label sampleNameLabel;
     juce::TextButton infoButton { "i" };
+
+    // New-version notice in the header (see UpdateCheck.h); hidden until a newer version is found.
+    juce::SharedResourcePointer<UpdateCheck::Checker> updateChecker;
+    bool updateCheckHandled = false;
+    juce::String availableVersion;
+    juce::Label updateLabel;
+    juce::TextButton updateDownloadButton { "Download" };
+    juce::TextButton updateLaterButton { "Later" };
 
     juce::Slider sensitivitySlider;
     juce::Label sensitivityLabel { {}, "Sensitivity" };

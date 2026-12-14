@@ -59,6 +59,24 @@ KerfAudioProcessorEditor::KerfAudioProcessorEditor (KerfAudioProcessor& p)
             "This is a beta: please report anything that sounds wrong or behaves unexpectedly.");
     };
 
+    addChildComponent (updateLabel);
+    updateLabel.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    updateLabel.setColour (juce::Label::textColourId, KerfColours::text);
+    updateLabel.setJustificationType (juce::Justification::centredRight);
+    addChildComponent (updateDownloadButton);
+    updateDownloadButton.setColour (juce::TextButton::buttonColourId, KerfColours::accent);
+    updateDownloadButton.setTooltip (UpdateCheck::downloadUrl());
+    updateDownloadButton.onClick = [] { juce::URL (UpdateCheck::downloadUrl()).launchInDefaultBrowser(); };
+    addChildComponent (updateLaterButton);
+    updateLaterButton.onClick = [this]
+    {
+        UpdateCheck::saveDismissedVersion (availableVersion);
+        updateLabel.setVisible (false);
+        updateDownloadButton.setVisible (false);
+        updateLaterButton.setVisible (false);
+        resized();
+    };
+
     addAndMakeVisible (sensitivitySlider);
     sensitivitySlider.setRange (0.0, 1.0);
     sensitivitySlider.setValue (0.5);
@@ -319,6 +337,29 @@ void KerfAudioProcessorEditor::timerCallback()
     const auto playing = processor.getVoiceEngine().isSliceActive (processor.getSelectedSliceForEditing());
     playButton.setColour (juce::TextButton::buttonColourId,
                           playing ? KerfColours::accent : KerfColours::control);
+
+    showUpdateNoticeIfNeeded();
+}
+
+void KerfAudioProcessorEditor::showUpdateNoticeIfNeeded()
+{
+    if (updateCheckHandled || ! updateChecker->isDone())
+        return;
+
+    updateCheckHandled = true;
+    const auto latest = updateChecker->getLatestVersion();
+    if (latest.isEmpty()   // no network, site down or an unexpected file: try again next time
+        || ! UpdateCheck::isNewerVersion (latest, JucePlugin_VersionString)
+        || UpdateCheck::loadDismissedVersion() == latest)
+        return;
+
+    availableVersion = latest;
+    updateLabel.setText ("Kerf Lite " + latest + " is available", juce::dontSendNotification);
+    updateLabel.setTooltip ("You have " + juce::String (JucePlugin_VersionString));
+    updateLabel.setVisible (true);
+    updateDownloadButton.setVisible (true);
+    updateLaterButton.setVisible (true);
+    resized();
 }
 
 void KerfAudioProcessorEditor::paint (juce::Graphics& g)
@@ -354,6 +395,15 @@ void KerfAudioProcessorEditor::resized()
         auto r = headerArea.reduced (6, 4);
         importButton.setBounds (r.removeFromLeft (130));
         infoButton.setBounds (r.removeFromRight (22));
+        if (updateLaterButton.isVisible())
+        {
+            r.removeFromRight (10);
+            updateLaterButton.setBounds (r.removeFromRight (50));
+            r.removeFromRight (4);
+            updateDownloadButton.setBounds (r.removeFromRight (76));
+            r.removeFromRight (6);
+            updateLabel.setBounds (r.removeFromRight (190));
+        }
         r.removeFromLeft (10);
         sampleNameLabel.setBounds (r);
     }

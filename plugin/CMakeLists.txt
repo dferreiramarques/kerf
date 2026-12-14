@@ -72,6 +72,7 @@ target_sources(KerfTests PRIVATE
     tests/Main.cpp
     tests/EngineTests.cpp
     tests/PersistenceTests.cpp
+    tests/UpdateCheckTests.cpp
     src/Voice.cpp
     src/ParameterLayout.cpp
     src/Persistence/StatePersistence.cpp
