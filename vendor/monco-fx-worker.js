@@ -1,7 +1,8 @@
 // Kerf: corre a cadeia de pedais do monco-fx fora da thread principal.
 // Mensagem recebida:
 //   { type: 'process', id, sampleRate, steps: [[pedalId, [[índice, valor], ...]], ...], samples: Float32Array }
-//   -> responde { type: 'done', id, samples } (o buffer é transferido, não copiado)
+//   -> responde { type: 'done', id, samples } (transferido, não copiado). Com um pedal com cauda
+//      (o reverb) a resposta é mais comprida que o pedido: a cauda vem depois da slice.
 // Uma instância por id de pedal (a cadeia do Kerf não repete pedais), reposta a zero em cada trabalho.
 importScripts('monco-fx.js');
 
@@ -32,19 +33,31 @@ onmessage = async (e) => {
     const msg = e.data;
     if (msg.type !== 'process') return;
     await ready;
-    const out = msg.samples;
+    let out = msg.samples;
     const n = out.length;
     if (mod && n) {
-        if (n > cap) { if (buf) mod._free(buf); buf = mod._malloc(n * 4); cap = n; }
-        mod.HEAPF32.set(out, buf >> 2);   // HEAPF32 relido a cada uso: muda quando a memória cresce
+        // parâmetros primeiro: a cauda de cada pedal depende deles
+        const chain = [];
+        let total = n;
         for (const [id, values] of msg.steps) {
             const h = pedalFor(id, msg.sampleRate);
             if (!h) continue;
             for (const [i, v] of values) mod._mfx_set_param(h, i, v);
-            mod._mfx_reset(h);
-            mod._mfx_process(h, buf, n);
+            const tail = mod._mfx_tail_samples(h);
+            total += tail;
+            chain.push([h, tail]);
         }
-        out.set(mod.HEAPF32.subarray(buf >> 2, (buf >> 2) + n));
+        if (total > cap) { if (buf) mod._free(buf); buf = mod._malloc(total * 4); cap = total; }
+        const base = buf >> 2;   // HEAPF32 relido a cada uso: muda quando a memória cresce
+        mod.HEAPF32.set(out, base);
+        mod.HEAPF32.fill(0, base + n, base + total);
+        let len = n;
+        for (const [h, tail] of chain) {
+            mod._mfx_reset(h);
+            len += tail;   // a cauda passa pelos pedais seguintes
+            mod._mfx_process(h, buf, len);
+        }
+        out = mod.HEAPF32.slice(base, base + len);
     }
     postMessage({ type: 'done', id: msg.id, samples: out }, [out.buffer]);
 };

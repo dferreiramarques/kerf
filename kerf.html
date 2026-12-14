@@ -2716,63 +2716,20 @@
         });
 
         // === REVERB GLOBAL NODES ===
-        let reverbConvolverNode = null;
-        let reverbWetGainNode = null;
-        let reverbDryGainNode = null;
+        // Bus de saída de todas as vozes (e ponto de captura da gravação). O reverb já não vive aqui:
+        // é o pedal kerf.reverb do motor, na posição em que estiver na cadeia (cauda incluída).
+        let masterBusNode = null;
         let recordTapNode = null; // 🆕 ponto de captura para gravação
 
-        function initReverbNodes() {
-            if (reverbConvolverNode) return; // Já inicializado
-            
+        function initOutputNodes() {
+            if (masterBusNode) return; // Já inicializado
             const ctx = initAudioContext();
-            reverbConvolverNode = ctx.createConvolver();
-            reverbWetGainNode = ctx.createGain();
-            reverbDryGainNode = ctx.createGain();
-            
-            // Criar impulse response simples para reverb
-            const impulseLengthSeconds = 2;
-            const impulseLength = ctx.sampleRate * impulseLengthSeconds;
-            const impulseResponse = ctx.createBuffer(2, impulseLength, ctx.sampleRate);
-            const left = impulseResponse.getChannelData(0);
-            const right = impulseResponse.getChannelData(1);
-            
-            // Gerar impulse response (decaying noise)
-            for (let i = 0; i < impulseLength; i++) {
-                const decay = Math.exp(-3 * i / impulseLength); // Decai exponencial
-                left[i] = (Math.random() * 2 - 1) * decay;
-                right[i] = (Math.random() * 2 - 1) * decay;
-            }
-            
-            reverbConvolverNode.buffer = impulseResponse;
-            
-            // Conectar ao destino
-            reverbDryGainNode.connect(ctx.destination);
-            reverbWetGainNode.connect(reverbConvolverNode);
-            reverbConvolverNode.connect(ctx.destination);
-
-            // 🆕 Record tap: captura o output (dry + wet) sem afetar a reprodução
+            masterBusNode = ctx.createGain();
+            masterBusNode.connect(ctx.destination);
+            // 🆕 Record tap: captura o output sem afetar a reprodução
             recordTapNode = ctx.createGain();
             recordTapNode.gain.value = 1;
-            reverbDryGainNode.connect(recordTapNode);
-            reverbConvolverNode.connect(recordTapNode);
-            
-            // Mix padrão
-            updateReverbMix();
-        }
-
-        function updateReverbMix() {
-            if (!reverbWetGainNode || !reverbDryGainNode) return;
-            
-            // Reverb desligado, fora da pedalboard ou em bypass: sem wet e o dry por inteiro
-            if (!state.effects.reverb.enabled || state.effects.bypass || !effectsChain().includes('kerf.reverb')) {
-                reverbWetGainNode.gain.value = 0;
-                reverbDryGainNode.gain.value = 1;
-                return;
-            }
-            
-            const mix = state.effects.reverb.mix || 0;
-            reverbWetGainNode.gain.value = mix / 100;
-            reverbDryGainNode.gain.value = (100 - mix) / 100;
+            masterBusNode.connect(recordTapNode);
         }
 
         // 🆕 === WAVEFORM CACHE (Pre-computed peaks for elastic zoom) ===
@@ -3015,7 +2972,7 @@
         function initAudioContext() {
             if (!state.audioContext) {
                 state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                initReverbNodes(); // Inicializar reverb quando context é criado
+                initOutputNodes();
             }
             return state.audioContext;
         }
@@ -3215,15 +3172,11 @@
             const scaledValue = (parseInt(e.target.value) / 100) * 50;
             state.effects.reverb.mix = scaledValue;
             document.getElementById('reverbMixVal').textContent = e.target.value;
-            updateReverbMix(); // Atualizar reverb convolver mix
         });
 
         document.getElementById('effectsBypass').addEventListener('change', (e) => {
             state.effects.bypass = e.target.checked;
             document.querySelector('.effects-panel').style.opacity = e.target.checked ? '0.5' : '1';
-            
-            // O reverb em tempo real segue o bypass (ver updateReverbMix)
-            updateReverbMix();
             
             // Atualizar visual de todos os pedais quando bypass muda
             updateEffectsPedalLEDs();
@@ -3270,11 +3223,6 @@
             
             // Toggle do efeito
             state.effects[effectName].enabled = !state.effects[effectName].enabled;
-            
-            // Se é reverb, atualizar os nodes de áudio
-            if (effectName === 'reverb') {
-                updateReverbMix();
-            }
             
             // Toggle do LED
             const led = document.getElementById(ledId);
@@ -3887,6 +3835,52 @@
         }
 
         // === SLICE PLAYBACK ===
+        // Shot com cauda de reverb: o corpo é a voz da slice (o retrigger corta-o, como sempre); a cauda
+        // é outra voz que entra em crossfade no fim do corpo e já não é cortada, como um reverb real.
+        // Se o corpo for cortado antes de acabar, a cauda (que ainda não começou) é cancelada.
+        function playSliceWithTail(ctx, sliceIdx, source, gainNode, panNode, buffer, bodyDuration, level, startTime, pitch, fadeOutTime) {
+            const xf = Math.min(fadeOutTime, bodyDuration / 2, 0.05);
+            const bodyEnd = startTime + bodyDuration / pitch;
+            const tailStart = bodyEnd - xf / pitch;
+            const tailDuration = buffer.duration - bodyDuration + xf;   // em tempo do buffer
+            const token = Symbol('voice');
+
+            // corpo: toca a slice e desce para 0 no crossfade
+            source.start(startTime, 0, bodyDuration);
+            gainNode.gain.setValueAtTime(level, tailStart);
+            gainNode.gain.linearRampToValueAtTime(0, bodyEnd);
+            source.stop(bodyEnd + 0.01);
+
+            // cauda: o resto do buffer, sobe no crossfade e desce nos últimos 50 ms
+            const tail = ctx.createBufferSource();
+            const tailGain = ctx.createGain();
+            tail.buffer = buffer;
+            tail.playbackRate.value = pitch;
+            tail.connect(tailGain);
+            tailGain.connect(panNode);
+            const tailEnd = tailStart + tailDuration / pitch;
+            tailGain.gain.setValueAtTime(0, tailStart);
+            tailGain.gain.linearRampToValueAtTime(level, bodyEnd);
+            tailGain.gain.setValueAtTime(level, Math.max(bodyEnd, tailEnd - 0.05));
+            tailGain.gain.linearRampToValueAtTime(0, tailEnd);
+            tail.start(tailStart, bodyDuration - xf, tailDuration);
+            tail.stop(tailEnd + 0.01);
+
+            state.playingSources[sliceIdx] = {
+                source, gainNode, mode: 'shot', ctx, startTime, sliceIdx,
+                duration: bodyDuration, fadeOutTime, token,
+                tail, tailStart
+            };
+            const cleanupMs = (bodyEnd - ctx.currentTime) * 1000 + 10;
+            setTimeout(() => {
+                if (state.playingSources[sliceIdx] && state.playingSources[sliceIdx].token === token) {
+                    delete state.playingSources[sliceIdx];
+                    const key = document.querySelector(`[data-slice="${sliceIdx}"]`);
+                    if (key) key.classList.remove('active');
+                }
+            }, cleanupMs);
+        }
+
         function playSlice(sliceIdx, midiNote = null, volumeOverride = null, when = null) {
             if (!state.audioBuffer) return;
 
@@ -3932,13 +3926,16 @@
 
             source.connect(gainNode);
             gainNode.connect(panNode);
-            panNode.connect(reverbDryGainNode);
-            panNode.connect(reverbWetGainNode);
+            panNode.connect(masterBusNode);
+
+            // Com reverb na cadeia o buffer traz a cauda depois da slice (bodyLength = a slice em si)
+            const bodyDuration = (sliceBuffer.bodyLength || sliceBuffer.length) / sliceBuffer.sampleRate;
+            const hasTail = sliceBuffer.length > (sliceBuffer.bodyLength || sliceBuffer.length);
             
             if (slice.mode === 'loop') {
                 source.loop = true;
                 source.loopStart = 0;
-                source.loopEnd = sliceBuffer.duration;
+                source.loopEnd = bodyDuration;
                 source.start(startTime, 0);
                 
                 state.playingSources[sliceIdx] = { 
@@ -3949,6 +3946,9 @@
                     fadeOutTime: fadeOutTime,
                     sliceIdx: sliceIdx
                 };
+            } else if (hasTail) {
+                playSliceWithTail(ctx, sliceIdx, source, gainNode, panNode, sliceBuffer, bodyDuration,
+                    effectiveVolume * parseFloat(document.getElementById('masterVolume').value), startTime, pitch, fadeOutTime);
             } else { // shot
                 const token = Symbol('voice');
                 source.start(startTime, 0, duration);
@@ -4019,6 +4019,7 @@
         function sliceFxStore(key, r, samples, sampleRate) {
             const buffer = new AudioBuffer({ length: Math.max(1, samples.length), sampleRate, numberOfChannels: 1 });
             buffer.getChannelData(0).set(samples);
+            buffer.bodyLength = Math.max(1, Math.min(samples.length, r.end - r.start));   // o resto é cauda
             const map = sliceFxCache.map;
             if (map.size >= SLICE_FX_CACHE_MAX) map.delete(map.keys().next().value);   // sai a mais antiga
             map.set(key, buffer);
@@ -4029,7 +4030,7 @@
         // A cadeia tem pedais monco e o worker está pronto?
         function fxUsesWorker() {
             return fxWorker.ready && !!moncoFx.module && !state.effects.bypass
-                && moncoFxSteps().some(([id]) => id.startsWith('monco.'));
+                && moncoFxSteps().some(([id]) => id.startsWith('monco.') || id === 'kerf.reverb');
         }
 
         function applyEffectsToSlice(sliceIdx) {
@@ -4136,7 +4137,7 @@
                 params: [kq('bits', 'Depth', 2, 16, 16, 1, ''), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('rate', 'Downsample', 1, 32, 1, 1, 'x'), kq('output', 'Output', -12, 12, 0, 0.5, 'dB')] },
             'kerf.drive': { id: 'kerf.drive', name: 'Drive', fullName: 'Kerf Drive', color: 'orange', description: 'Overdrive with soft or hard clipping and a tone control.',
                 params: [kq('drive', 'Drive', 0, 100, 0, 1, '%'), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('tone', 'Tone', 0, 100, 100, 1, '%'), kq('shape', 'Shape', 0, 1, 0, 1, '', 'enum', ['Soft', 'Hard']), kq('output', 'Output', -12, 12, 0, 0.5, 'dB')] },
-            'kerf.reverb': { id: 'kerf.reverb', name: 'Reverb', fullName: 'Kerf Reverb', color: 'blue', description: 'Room (short) or hall (long) reflections.',
+            'kerf.reverb': { id: 'kerf.reverb', name: 'Reverb', fullName: 'Kerf Reverb', color: 'blue', description: 'Room (short) or hall (long) reflections with a diffuse tail.',
                 params: [kq('mode', 'Mode', 0, 1, 0, 1, '', 'enum', ['Short', 'Long']), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('size', 'Size', 50, 200, 100, 1, '%'), kq('decay', 'Decay', 50, 150, 100, 1, '%'), kq('tone', 'Tone', 0, 100, 100, 1, '%')] },
         };
         const kerfDef = (id) => (moncoFx.catalog && moncoFx.catalog.pedals.find(p => p.id === id)) || KERF_DEFS[id];
@@ -4363,7 +4364,7 @@
             const kerf = !!KERF_PEDALS[def.id];
             const rack = moncoEls[def.id];
             bindMoncoControls(dlg, def, () => {
-                if (kerf) { syncKerfRackUI(); if (def.id === 'kerf.reverb') updateReverbMix(); }
+                if (kerf) syncKerfRackUI();
                 else if (rack) syncMoncoRack(def, rack, moncoPedalState(def));
             });
             dlg.querySelector('.mfx-close').addEventListener('click', () => dlg.close());
@@ -4403,7 +4404,6 @@
             list.innerHTML = out.map(id => `<button type="button" class="pedal-add-item" data-id="${escHtml(id)}">+ ${escHtml(pedalName(id))}</button>`).join('');
             list.querySelectorAll('.pedal-add-item').forEach(b => b.addEventListener('click', () => addToChain(b.dataset.id)));
             addTile.hidden = out.length === 0;
-            updateReverbMix();
         }
 
         function addToChain(id) {
@@ -4547,24 +4547,31 @@
             if (n === 0) return new Float32Array(0);
             const steps = moncoFxSteps();
             const handles = [];
+            let total = n;
             for (const [id, values] of steps) {
                 const h = moncoFxPedal(id, sampleRate);
                 if (!h) return null;
-                handles.push([h, values]);
+                for (const [i, v] of values) m._mfx_set_param(h, i, v);
+                const tail = m._mfx_tail_samples ? m._mfx_tail_samples(h) : 0;   // o reverb acrescenta a sua cauda
+                total += tail;
+                handles.push([h, tail]);
             }
-            if (n > moncoFx.cap) {
+            if (total > moncoFx.cap) {
                 if (moncoFx.ptr) m._free(moncoFx.ptr);
-                moncoFx.ptr = m._malloc(n * 4);
-                moncoFx.cap = n;
+                moncoFx.ptr = m._malloc(total * 4);
+                moncoFx.cap = total;
             }
             // HEAPF32 é relido a cada uso: muda quando a memória do wasm cresce
-            m.HEAPF32.set(audioData, moncoFx.ptr >> 2);
-            for (const [h, values] of handles) {
-                for (const [i, v] of values) m._mfx_set_param(h, i, v);
+            const base = moncoFx.ptr >> 2;
+            m.HEAPF32.set(audioData, base);
+            m.HEAPF32.fill(0, base + n, base + total);
+            let len = n;
+            for (const [h, tail] of handles) {
                 m._mfx_reset(h);
-                m._mfx_process(h, moncoFx.ptr, n);   // a slice inteira de uma vez (Comp e Reverb são offline)
+                len += tail;   // a cauda passa pelos pedais seguintes
+                m._mfx_process(h, moncoFx.ptr, len);   // tudo de uma vez (Comp e Reverb são offline)
             }
-            return m.HEAPF32.slice(moncoFx.ptr >> 2, (moncoFx.ptr >> 2) + n);
+            return m.HEAPF32.slice(base, base + len);
         }
 
         // A cadeia ativa para o motor: [id, [[índice do parâmetro, valor], ...]], pela ordem do rack
@@ -4644,6 +4651,7 @@
         }
 
         // SHORT: pequenas reflexões rápidas (room); LONG: cauda longa e suave (hall). mixKnob em 0..100.
+        // Sem motor só há o trem de ecos: a cauda difusa (convolução) existe só no kerf.reverb do monco-fx.
         function applyReverb(data, mode, mixKnob, size = 100, decay = 100, tone = 100) {
             const m = mixKnob * 0.5 / 100;
             if (m <= 0) return data;
@@ -4681,6 +4689,8 @@
                 if (sourceObj.source && typeof sourceObj.source.stop === 'function') {
                     sourceObj.source.stop(ctx.currentTime + fadeOutTime);
                 }
+                // cortado antes do fim: a cauda do reverb ainda não começou e já não faz sentido
+                if (sourceObj.tail && ctx.currentTime < sourceObj.tailStart) sourceObj.tail.stop();
             } catch (e) {}
 
             delete state.playingSources[sliceIdx];
@@ -5364,14 +5374,13 @@
 
             source.connect(gainNode);
             gainNode.connect(panNode);
-            panNode.connect(reverbDryGainNode);
-            panNode.connect(reverbWetGainNode);
+            panNode.connect(masterBusNode);
             
-            // Aplicar modo loop se a slice está em modo loop
+            // Aplicar modo loop se a slice está em modo loop (sem a cauda do reverb)
             if (slice.mode === 'loop') {
                 source.loop = true;
                 source.loopStart = 0;
-                source.loopEnd = sliceBuffer.duration;
+                source.loopEnd = (sliceBuffer.bodyLength || sliceBuffer.length) / sliceBuffer.sampleRate;
             }
             
             source.start(ctx.currentTime, 0);
@@ -5663,7 +5672,7 @@
             if (ctx.state === 'suspended') ctx.resume();
 
             if (!recordTapNode) {
-                initReverbNodes();
+                initOutputNodes();
             }
 
             // Reset buffers
@@ -6121,8 +6130,14 @@
             // Render
             offlineCtx.startRendering().then((renderedBuffer) => {
                 // Apply effects to rendered buffer (por canal)
-                const left = Float32Array.from(applyEffects(Array.from(renderedBuffer.getChannelData(0))));
-                const right = Float32Array.from(applyEffects(Array.from(renderedBuffer.getChannelData(1))));
+                // a cauda do reverb que passa do fim do loop soma-se ao início, para o loop ser contínuo
+                const wrap = (data) => {
+                    const L = renderedBuffer.length, outBuf = new Float32Array(L);
+                    for (let i = 0; i < data.length; i++) outBuf[i % L] += data[i];
+                    return outBuf;
+                };
+                const left = wrap(applyEffects(Array.from(renderedBuffer.getChannelData(0))));
+                const right = wrap(applyEffects(Array.from(renderedBuffer.getChannelData(1))));
 
                 const wav = encodeWAVStereo([left], [right], renderedBuffer.length, sampleRate);
 
