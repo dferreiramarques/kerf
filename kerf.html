@@ -2876,14 +2876,14 @@
             scenePlaybackIndex: 0,  // Current index in queue
             // Effects
             effects: {
-                compressor: { ratio: 1, mix: 0, enabled: true },
-                overdrive: { drive: 0, mix: 0, enabled: true },
-                decimator: { bits: 16, mix: 0, enabled: true },
-                reverb: { mode: 'short', mix: 0, enabled: true },
+                compressor: { ratio: 1, mix: 0, target: 30, output: 0, enabled: true },
+                overdrive: { drive: 0, mix: 0, tone: 100, shape: 0, output: 0, enabled: true },
+                decimator: { bits: 16, mix: 0, rate: 1, output: 0, enabled: true },
+                reverb: { mode: 'short', mix: 0, size: 100, decay: 100, tone: 100, enabled: true },
                 // pedais monco por id ('monco.kappa60', ...): { enabled, params: { idDoParam: valor } }
                 monco: {},
                 // ordem da cadeia = ordem no rack; um pedal fora da lista está fora da pedalboard
-                chain: ['kerf.comp', 'kerf.drive', 'kerf.bits', 'monco.greenringer', 'monco.valvechannel', 'monco.kappa60', 'kerf.reverb'],
+                chain: ['kerf.comp', 'kerf.reverb'],
                 bypass: false
             },
             // Recording
@@ -4125,14 +4125,46 @@
         const moncoFx = { module: null, catalog: null, pedals: {}, ptr: 0, cap: 0 };
         const moncoEls = {};   // id → elemento do pedal monco no rack (também quando está fora da pedalboard)
         // Os pedais do Kerf: chave no estado, elemento no rack e parâmetros para o motor
-        const KERF_PEDALS = {
-            'kerf.comp':   { key: 'compressor', el: 'compPedal',   name: 'Comp',   params: fx => [fx.ratio, fx.mix] },
-            'kerf.drive':  { key: 'overdrive',  el: 'overPedal',   name: 'Drive',  params: fx => [fx.drive, fx.mix] },
-            'kerf.bits':   { key: 'decimator',  el: 'decimPedal',  name: 'Bits',   params: fx => [fx.bits, fx.mix] },
-            // o estado guarda o mix do reverb em 0..50; o pedal recebe o knob 0..100
-            'kerf.reverb': { key: 'reverb',     el: 'reverbPedal', name: 'Reverb', params: fx => [fx.mode === 'long' ? 1 : 0, fx.mix * 2] },
+        // Os parâmetros seguem o catálogo do motor (KerfPedals.hpp no monco-fx), pela mesma ordem;
+        // KERF_DEFS é a cópia usada quando o motor não carrega. Os que vêm depois do Mix só se
+        // ajustam no ⋯ e, nos valores por omissão, deixam o som igual ao de antes.
+        const kq = (id, name, min, max, def, step, unit, kind = 'knob', labels = []) => ({ id, name, min, max, default: def, step, unit, kind, labels, hidden: false });
+        const KERF_DEFS = {
+            'kerf.comp': { id: 'kerf.comp', name: 'Comp', fullName: 'Kerf Comp', color: 'purple', description: 'Evens out a slice by pulling its level towards a target.',
+                params: [kq('ratio', 'Ratio', 1, 8, 1, 0.1, ''), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('target', 'Target', 5, 100, 30, 1, '%'), kq('output', 'Output', -12, 12, 0, 0.5, 'dB')] },
+            'kerf.bits': { id: 'kerf.bits', name: 'Bits', fullName: 'Kerf Bits', color: 'green', description: 'Bit crusher: fewer bits and a lower sample rate, more grit.',
+                params: [kq('bits', 'Depth', 2, 16, 16, 1, ''), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('rate', 'Downsample', 1, 32, 1, 1, 'x'), kq('output', 'Output', -12, 12, 0, 0.5, 'dB')] },
+            'kerf.drive': { id: 'kerf.drive', name: 'Drive', fullName: 'Kerf Drive', color: 'orange', description: 'Overdrive with soft or hard clipping and a tone control.',
+                params: [kq('drive', 'Drive', 0, 100, 0, 1, '%'), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('tone', 'Tone', 0, 100, 100, 1, '%'), kq('shape', 'Shape', 0, 1, 0, 1, '', 'enum', ['Soft', 'Hard']), kq('output', 'Output', -12, 12, 0, 0.5, 'dB')] },
+            'kerf.reverb': { id: 'kerf.reverb', name: 'Reverb', fullName: 'Kerf Reverb', color: 'blue', description: 'Room (short) or hall (long) reflections.',
+                params: [kq('mode', 'Mode', 0, 1, 0, 1, '', 'enum', ['Short', 'Long']), kq('mix', 'Mix', 0, 100, 0, 1, '%'), kq('size', 'Size', 50, 200, 100, 1, '%'), kq('decay', 'Decay', 50, 150, 100, 1, '%'), kq('tone', 'Tone', 0, 100, 100, 1, '%')] },
         };
-        const DEFAULT_CHAIN = ['kerf.comp', 'kerf.drive', 'kerf.bits', 'monco.greenringer', 'monco.valvechannel', 'monco.kappa60', 'kerf.reverb'];
+        const kerfDef = (id) => (moncoFx.catalog && moncoFx.catalog.pedals.find(p => p.id === id)) || KERF_DEFS[id];
+        // Valor de um parâmetro no estado do Kerf (o estado guarda o modo do reverb como texto e o mix em 0..50)
+        function kerfGet(id, pid) {
+            const fx = state.effects[KERF_PEDALS[id].key];
+            if (id === 'kerf.reverb' && pid === 'mode') return fx.mode === 'long' ? 1 : 0;
+            if (id === 'kerf.reverb' && pid === 'mix') return fx.mix * 2;
+            const v = Number(fx[pid]);
+            return Number.isFinite(v) ? v : KERF_DEFS[id].params.find(q => q.id === pid).default;
+        }
+        function kerfSet(id, pid, v) {
+            const fx = state.effects[KERF_PEDALS[id].key];
+            if (id === 'kerf.reverb' && pid === 'mode') fx.mode = v >= 0.5 ? 'long' : 'short';
+            else if (id === 'kerf.reverb' && pid === 'mix') fx.mix = v / 2;
+            else fx[pid] = v;
+        }
+        const KERF_PEDALS = {
+            'kerf.comp':   { key: 'compressor', el: 'compPedal',   name: 'Comp' },
+            'kerf.drive':  { key: 'overdrive',  el: 'overPedal',   name: 'Drive' },
+            'kerf.bits':   { key: 'decimator',  el: 'decimPedal',  name: 'Bits' },
+            'kerf.reverb': { key: 'reverb',     el: 'reverbPedal', name: 'Reverb' },
+        };
+        for (const id of Object.keys(KERF_PEDALS)) KERF_PEDALS[id].params = () => kerfDef(id).params.map(q => kerfGet(id, q.id));
+        // Um projeto novo começa só com Comp e Reverb; os outros pedais entram pelo quadro "Add".
+        // Projetos sem lista (anteriores à 0.2.0) ficam com os quatro pedais de sempre.
+        const DEFAULT_CHAIN = ['kerf.comp', 'kerf.reverb'];
+        const LEGACY_CHAIN = ['kerf.comp', 'kerf.drive', 'kerf.bits', 'kerf.reverb'];
 
         // A cadeia em uso (projetos antigos não a têm: ficam com a ordem de sempre)
         function effectsChain() {
@@ -4174,6 +4206,38 @@
             return st;
         }
 
+        // Knobs e valores dos pedais do Kerf no rack a partir do estado (carregar projeto, mudanças no ⋯)
+        function syncKerfRackUI() {
+            const fx = state.effects;
+            // os pedais fora da pedalboard saem do DOM: procurar dentro do elemento de cada um
+            const put = (pedalId, inputId, valueId, v, text) => {
+                const el = pedalEl(pedalId);
+                if (!el) return;
+                const inp = el.querySelector(`#${inputId}`);
+                inp.value = v;
+                const knob = el.querySelector(`.knob[data-target="${inputId}"]`);
+                if (knob) knob.dispatchEvent(new CustomEvent('knob:set', { detail: v }));
+                el.querySelector(`#${valueId}`).textContent = text;
+            };
+            put('kerf.comp', 'compRatio', 'compRatioVal', fx.compressor.ratio, fx.compressor.ratio.toFixed(1));
+            put('kerf.comp', 'compMix', 'compMixVal', fx.compressor.mix, fx.compressor.mix);
+            put('kerf.drive', 'overDrive', 'overDriveVal', fx.overdrive.drive, fx.overdrive.drive);
+            put('kerf.drive', 'overMix', 'overMixVal', fx.overdrive.mix, fx.overdrive.mix);
+            put('kerf.bits', 'decimBits', 'decimBitsVal', fx.decimator.bits, fx.decimator.bits);
+            put('kerf.bits', 'decimMix', 'decimMixVal', fx.decimator.mix, fx.decimator.mix);
+            const rev = pedalEl('kerf.reverb');
+            if (rev) rev.querySelector('#reverbMode').value = fx.reverb.mode;
+            const reverbUIValue = (fx.reverb.mix / 50) * 100;   // o estado guarda 0..50, o knob mostra 0..100
+            put('kerf.reverb', 'reverbMix', 'reverbMixVal', reverbUIValue, Math.round(reverbUIValue));
+        }
+
+        // Onde vivem os valores de um pedal: pedais do Kerf nas chaves de sempre, pedais monco em effects.monco
+        function pedalStore(def) {
+            if (KERF_PEDALS[def.id]) return { get: (pid) => kerfGet(def.id, pid), set: (pid, v) => kerfSet(def.id, pid, v) };
+            const st = moncoPedalState(def);
+            return { get: (pid) => st.params[pid], set: (pid, v) => { st.params[pid] = v; } };
+        }
+
         function moncoFormat(q, v) {
             if (q.labels && q.labels.length) return q.labels[Math.round(v - q.min)] ?? String(v);
             const decimals = q.step > 0 && q.step < 1 ? Math.max(1, Math.ceil(-Math.log10(q.step) - 1e-9)) : 0;
@@ -4201,12 +4265,12 @@
 
         // Liga os controlos de `root` ao estado do pedal `def`; onChange(paramId) corre depois de cada mudança.
         function bindMoncoControls(root, def, onChange) {
-            const st = moncoPedalState(def);
+            const store = pedalStore(def);
             const byId = Object.fromEntries(def.params.map(q => [q.id, q]));
             const set = (pid, v) => {
                 const q = byId[pid];
-                st.params[pid] = Math.min(q.max, Math.max(q.min, v));
-                root.querySelectorAll(`[data-value-of="${pid}"]`).forEach(el => { el.textContent = moncoFormat(q, st.params[pid]); });
+                store.set(pid, Math.min(q.max, Math.max(q.min, v)));
+                root.querySelectorAll(`[data-value-of="${pid}"]`).forEach(el => { el.textContent = moncoFormat(q, store.get(pid)); });
                 if (onChange) onChange(pid);
             };
             root.querySelectorAll('input[type="hidden"][data-param]').forEach(inp => {
@@ -4218,7 +4282,7 @@
             root.querySelectorAll('button.mfx-toggle[data-param]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const q = byId[btn.dataset.param];
-                    const v = st.params[q.id] > q.min ? q.min : q.max;
+                    const v = store.get(q.id) > q.min ? q.min : q.max;
                     set(q.id, v);
                     btn.setAttribute('aria-pressed', String(v > q.min));
                     btn.textContent = moncoFormat(q, v);
@@ -4285,7 +4349,7 @@
 
         function openMoncoEditor(def) {
             const dlg = document.getElementById('mfxEditor');
-            const st = moncoPedalState(def);
+            const store = pedalStore(def);
             const visible = def.params.filter(q => !q.hidden);
             dlg.setAttribute('aria-label', `${def.fullName} controls`);
             dlg.innerHTML = `<div class="pedal ${def.color}">
@@ -4294,10 +4358,14 @@
                 <button type="button" class="mfx-close">Close</button>
                 <div class="pedal-title">${escHtml(def.fullName)}</div>
                 <div class="mfx-desc">${escHtml(def.description)}</div>
-                <div class="pedal-knobs">${visible.map(q => moncoControlHtml(def, q, st.params[q.id], 'ed')).join('')}</div>
+                <div class="pedal-knobs">${visible.map(q => moncoControlHtml(def, q, store.get(q.id), 'ed')).join('')}</div>
             </div>`;
+            const kerf = !!KERF_PEDALS[def.id];
             const rack = moncoEls[def.id];
-            bindMoncoControls(dlg, def, () => { if (rack) syncMoncoRack(def, rack, st); });
+            bindMoncoControls(dlg, def, () => {
+                if (kerf) { syncKerfRackUI(); if (def.id === 'kerf.reverb') updateReverbMix(); }
+                else if (rack) syncMoncoRack(def, rack, moncoPedalState(def));
+            });
             dlg.querySelector('.mfx-close').addEventListener('click', () => dlg.close());
             dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };   // clique fora do pedal
             dlg.showModal();
@@ -4341,7 +4409,11 @@
         function addToChain(id) {
             const chain = effectsChain();
             if (!chain.includes(id)) chain.push(id);
+            // um pedal acabado de pôr na pedalboard fica ligado
+            if (KERF_PEDALS[id]) state.effects[KERF_PEDALS[id].key].enabled = true;
+            else { const def = moncoPedalDefs().find(d => d.id === id); if (def) moncoPedalState(def).enabled = true; }
             layoutRack();
+            updateEffectsPedalLEDs();
             const el = pedalEl(id);
             if (el) { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); el.querySelector('.pedal-title').focus({ preventScroll: true }); }
         }
@@ -4436,7 +4508,16 @@
 
         for (const [id, info] of Object.entries(KERF_PEDALS)) {
             const el = pedalEl(id);
-            if (el) decoratePedal(el, id, info.name);
+            if (!el) continue;
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.className = 'pedal-more';
+            more.textContent = '⋯';
+            more.title = 'All controls';
+            more.setAttribute('aria-label', `All ${kerfDef(id).fullName} controls`);
+            more.addEventListener('click', () => openMoncoEditor(kerfDef(id)));
+            el.insertBefore(more, el.querySelector('.pedal-led'));
+            decoratePedal(el, id, info.name);
         }
         layoutRack();
         initMoncoFx();
@@ -4493,7 +4574,7 @@
                 const kerf = KERF_PEDALS[id];
                 if (kerf) {
                     const fx = state.effects[kerf.key];
-                    if (fx.enabled && fx.mix > 0) steps.push([id, kerf.params(fx).map((v, i) => [i, v])]);
+                    if (fx.enabled && fx.mix > 0) steps.push([id, kerf.params().map((v, i) => [i, v])]);
                     continue;
                 }
                 const def = moncoPedalDefs().find(d => d.id === id);
@@ -4515,93 +4596,72 @@
             let data = [...audioData];
             const fx = state.effects;
             for (const id of effectsChain()) {
-                if (id === 'kerf.comp' && fx.compressor.enabled && fx.compressor.mix > 0) data = applyCompressor(data, fx.compressor.ratio, fx.compressor.mix);
-                else if (id === 'kerf.drive' && fx.overdrive.enabled && fx.overdrive.mix > 0) data = applyOverdrive(data, fx.overdrive.drive, fx.overdrive.mix);
-                else if (id === 'kerf.bits' && fx.decimator.enabled && fx.decimator.mix > 0) data = applyDecimator(data, fx.decimator.bits, fx.decimator.mix);
-                else if (id === 'kerf.reverb' && fx.reverb.enabled && fx.reverb.mix > 0) data = applyReverb(data, fx.reverb.mode, fx.reverb.mix);
+                const p = KERF_PEDALS[id] && KERF_PEDALS[id].params();
+                if (id === 'kerf.comp' && fx.compressor.enabled && fx.compressor.mix > 0) data = applyCompressor(data, ...p);
+                else if (id === 'kerf.drive' && fx.overdrive.enabled && fx.overdrive.mix > 0) data = applyOverdrive(data, ...p);
+                else if (id === 'kerf.bits' && fx.decimator.enabled && fx.decimator.mix > 0) data = applyDecimator(data, ...p);
+                else if (id === 'kerf.reverb' && fx.reverb.enabled && fx.reverb.mix > 0) data = applyReverb(data, ...p);
             }
             return data;
         }
 
-        function applyCompressor(data, ratio, mix) {
-            if (ratio <= 1) return data; // Sem efeito se ratio é 1
-            
-            // Compressor simples tipo pedal: quanto maior o knob, mais compressão
-            // ratio aqui é o "knob" (1-8)
-            const compressionAmount = (ratio - 1) / 7; // Normaliza 1-8 para 0-1
-            
-            // Encontrar o nível RMS (root mean square) do sinal
+        // Fallback sem motor: a mesma matemática do KerfPedals.hpp (engine-test.js confirma a igualdade).
+        // Os argumentos vêm pela ordem dos parâmetros do pedal (KERF_PEDALS[id].params()).
+        const fxDbToGain = (db) => Math.pow(10, db / 20);
+        const fxOnePole = (fc, fs) => 1 - Math.exp(-2 * Math.PI * fc / fs);
+
+        function applyCompressor(data, ratio, mix, target = 30, outDb = 0) {
+            if (ratio <= 1 || mix <= 0) return data;
+            const amount = (ratio - 1) / 7, out = fxDbToGain(outDb);
             let rms = 0;
-            for (let i = 0; i < data.length; i++) {
-                rms += data[i] * data[i];
-            }
+            for (let i = 0; i < data.length; i++) rms += data[i] * data[i];
             rms = Math.sqrt(rms / data.length);
-            
-            // Target level: comprimir para um nível alvo
-            const targetLevel = 0.3;
-            const gain = rms > 0 ? targetLevel / rms : 1;
-            
-            // Aplicar compressão suavemente
-            const processed = data.map(sample => {
-                // Compressão baseada em envelope do sinal
-                return sample * (1 + compressionAmount * (gain - 1));
-            });
-
-            return data.map((orig, i) => orig * (1 - mix / 100) + processed[i] * (mix / 100));
+            // puxa o RMS da slice para o alvo; o knob Ratio diz quanto
+            const g = 1 + amount * ((rms > 0 ? (target / 100) / rms : 1) - 1), m = mix / 100;
+            return data.map(s => (s * (1 - m) + s * g * m) * out);
         }
 
-        function applyOverdrive(data, drive, mix) {
-            const driveAmount = 1 + (drive / 100) * 10;
-            const processed = data.map(sample => {
-                const driven = sample * driveAmount;
-                return Math.tanh(driven);
+        function applyOverdrive(data, drive, mix, tone = 100, shape = 0, outDb = 0) {
+            if (mix <= 0) return data;
+            const amt = 1 + (drive / 100) * 10, m = mix / 100, out = fxDbToGain(outDb);
+            const filt = tone < 100, c = filt ? fxOnePole(200 * Math.pow(100, tone / 100), state.audioBuffer.sampleRate) : 1;
+            let lp = 0;
+            return data.map(s => {
+                let w = shape ? Math.max(-1, Math.min(1, s * amt)) : Math.tanh(s * amt);
+                if (filt) { lp += c * (w - lp); w = lp; }
+                return (s * (1 - m) + w * m) * out;
             });
-
-            return data.map((orig, i) => orig * (1 - mix / 100) + processed[i] * (mix / 100));
         }
 
-        function applyDecimator(data, bits, mix) {
-            const levels = Math.pow(2, bits);
-            const processed = data.map(sample => {
-                const quantized = Math.round(sample * levels) / levels;
-                return quantized;
+        function applyDecimator(data, bits, mix, rate = 1, outDb = 0) {
+            if (mix <= 0) return data;
+            const levels = Math.pow(2, bits), m = mix / 100, out = fxDbToGain(outDb);
+            let held = 0;
+            return data.map((s, i) => {
+                if (i % rate === 0) held = Math.round(s * levels) / levels;
+                return (s * (1 - m) + held * m) * out;
             });
-
-            return data.map((orig, i) => orig * (1 - mix / 100) + processed[i] * (mix / 100));
         }
 
-        function applyReverb(data, mode, mix) {
-            // SHORT: pequenas reflexões rápidas (room/small)
-            // LONG: cauda longa e suave (hall/cathedral)
-            const delayTime = mode === 'short' ? 0.025 : 0.08;
-            const decayRate = mode === 'short' ? 0.25 : 0.65;
-            const numDelays = mode === 'short' ? 3 : 12;
-            
-            const sampleRate = state.audioBuffer.sampleRate;
-            const delaySamples = Math.floor(delayTime * sampleRate);
-            
-            let output = [...data];
-            
-            for (let d = 0; d < numDelays; d++) {
-                const delay = delaySamples * (d + 1);
-                const decay = Math.pow(decayRate, d + 1);
-                
-                for (let i = delay; i < data.length; i++) {
-                    output[i] += data[i - delay] * decay;
-                }
+        // SHORT: pequenas reflexões rápidas (room); LONG: cauda longa e suave (hall). mixKnob em 0..100.
+        function applyReverb(data, mode, mixKnob, size = 100, decay = 100, tone = 100) {
+            const m = mixKnob * 0.5 / 100;
+            if (m <= 0) return data;
+            const long = mode === 1, sr = state.audioBuffer.sampleRate;
+            const delaySamples = Math.floor((long ? 0.08 : 0.025) * (size / 100) * sr);
+            const decayRate = Math.min(0.95, (long ? 0.65 : 0.25) * (decay / 100)), numDelays = long ? 12 : 3;
+            let src = data;
+            if (tone < 100) { const c = fxOnePole(500 * Math.pow(40, tone / 100), sr); let y = 0; src = data.map(x => (y += c * (x - y))); }
+            const output = [...data];
+            for (let d = 0; d < numDelays && delaySamples > 0; d++) {
+                const delay = delaySamples * (d + 1), dec = Math.pow(decayRate, d + 1);
+                for (let i = delay; i < data.length; i++) output[i] += src[i - delay] * dec;
             }
-
             // Loop em vez de spread: Math.max(...arr) rebenta a stack em arrays grandes
             let maxVal = 0;
-            for (let i = 0; i < output.length; i++) {
-                const a = Math.abs(output[i]);
-                if (a > maxVal) maxVal = a;
-            }
-            if (maxVal > 1) {
-                output = output.map(s => s / maxVal);
-            }
-
-            return data.map((orig, i) => orig * (1 - mix / 100) + output[i] * (mix / 100));
+            for (let i = 0; i < output.length; i++) { const a = Math.abs(output[i]); if (a > maxVal) maxVal = a; }
+            const norm = maxVal > 1 ? 1 / maxVal : 1;
+            return data.map((o, i) => o * (1 - m) + output[i] * norm * m);
         }
 
         function stopSlice(sliceIdx) {
@@ -6390,10 +6450,14 @@
 
             const e = obj(p.effects);
             const effects = {
-                compressor: { ratio: num(obj(e.compressor).ratio, 1, 8, 1), mix: int(obj(e.compressor).mix, 0, 100, 0), enabled: bool(obj(e.compressor).enabled, true) },
-                overdrive: { drive: int(obj(e.overdrive).drive, 0, 100, 0), mix: int(obj(e.overdrive).mix, 0, 100, 0), enabled: bool(obj(e.overdrive).enabled, true) },
-                decimator: { bits: int(obj(e.decimator).bits, 2, 16, 16), mix: int(obj(e.decimator).mix, 0, 100, 0), enabled: bool(obj(e.decimator).enabled, true) },
-                reverb: { mode: oneOf(obj(e.reverb).mode, ['short', 'long'], 'short'), mix: num(obj(e.reverb).mix, 0, 50, 0), enabled: bool(obj(e.reverb).enabled, true) },
+                compressor: { ratio: num(obj(e.compressor).ratio, 1, 8, 1), mix: int(obj(e.compressor).mix, 0, 100, 0),
+                    target: num(obj(e.compressor).target, 5, 100, 30), output: num(obj(e.compressor).output, -12, 12, 0), enabled: bool(obj(e.compressor).enabled, true) },
+                overdrive: { drive: int(obj(e.overdrive).drive, 0, 100, 0), mix: int(obj(e.overdrive).mix, 0, 100, 0),
+                    tone: num(obj(e.overdrive).tone, 0, 100, 100), shape: int(obj(e.overdrive).shape, 0, 1, 0), output: num(obj(e.overdrive).output, -12, 12, 0), enabled: bool(obj(e.overdrive).enabled, true) },
+                decimator: { bits: int(obj(e.decimator).bits, 2, 16, 16), mix: int(obj(e.decimator).mix, 0, 100, 0),
+                    rate: int(obj(e.decimator).rate, 1, 32, 1), output: num(obj(e.decimator).output, -12, 12, 0), enabled: bool(obj(e.decimator).enabled, true) },
+                reverb: { mode: oneOf(obj(e.reverb).mode, ['short', 'long'], 'short'), mix: num(obj(e.reverb).mix, 0, 50, 0),
+                    size: num(obj(e.reverb).size, 50, 200, 100), decay: num(obj(e.reverb).decay, 50, 150, 100), tone: num(obj(e.reverb).tone, 0, 100, 100), enabled: bool(obj(e.reverb).enabled, true) },
                 monco: {},
                 // ordem da cadeia: ids conhecidos no formato, sem repetidos; sem lista fica a ordem de sempre
                 chain: Array.isArray(e.chain)
@@ -6510,32 +6574,12 @@
                 document.getElementById('bpmInput').value = state.bpm;
                 document.getElementById('swingSlider').value = state.swingAmount;
                 
-                // Restore effects UI
-                document.getElementById('compRatio').value = state.effects.compressor.ratio;
-                document.getElementById('compRatioVal').textContent = state.effects.compressor.ratio.toFixed(1);
-                document.getElementById('compMix').value = state.effects.compressor.mix;
-                document.getElementById('compMixVal').textContent = state.effects.compressor.mix;
-                
-                document.getElementById('overDrive').value = state.effects.overdrive.drive;
-                document.getElementById('overDriveVal').textContent = state.effects.overdrive.drive;
-                document.getElementById('overMix').value = state.effects.overdrive.mix;
-                document.getElementById('overMixVal').textContent = state.effects.overdrive.mix;
-                
-                document.getElementById('decimBits').value = state.effects.decimator.bits;
-                document.getElementById('decimBitsVal').textContent = state.effects.decimator.bits;
-                document.getElementById('decimMix').value = state.effects.decimator.mix;
-                document.getElementById('decimMixVal').textContent = state.effects.decimator.mix;
-                
-                document.getElementById('reverbMode').value = state.effects.reverb.mode;
-                // Convert back from 0-50 range to 0-100 UI range
-                const reverbUIValue = (state.effects.reverb.mix / 50) * 100;
-                document.getElementById('reverbMix').value = reverbUIValue;
-                document.getElementById('reverbMixVal').textContent = Math.round(reverbUIValue);
+                syncKerfRackUI();
                 
                 document.getElementById('effectsBypass').checked = state.effects.bypass;
                 document.querySelector('.effects-panel').style.opacity = state.effects.bypass ? '0.5' : '1';
                 if (!state.effects.monco) state.effects.monco = {};   // projetos antigos
-                effectsChain();   // projetos antigos: a ordem de sempre
+                if (!Array.isArray(state.effects.chain)) state.effects.chain = LEGACY_CHAIN.slice();   // projetos antigos: a ordem de sempre
                 refreshMoncoPedals();
                 layoutRack();
                 updateEffectsPedalLEDs();
