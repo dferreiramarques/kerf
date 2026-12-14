@@ -86,9 +86,12 @@ jobs:
           new = os.environ["VER"]
           page = pathlib.Path("index.html")
           s = page.read_bytes().decode("utf-8")
-          old = re.search(r"downloads/Kerf_([0-9.]+)_x64-setup\.exe", s).group(1)
-          s = s.replace(f"KerfLite_{old}_", f"KerfLite_{new}_").replace(f"Kerf_{old}_", f"Kerf_{new}_")
-          s = re.sub(r"\bv" + re.escape(old) + r"\b", "v" + new, s)
+          # the app and Kerf Lite can be on different versions on the page: update each one
+          old_app = re.search(r"downloads/Kerf_([0-9.]+)_x64-setup\.exe", s).group(1)
+          old_lite = re.search(r"downloads/KerfLite_([0-9.]+)_Beta_", s).group(1)
+          s = s.replace(f"KerfLite_{old_lite}_", f"KerfLite_{new}_").replace(f"Kerf_{old_app}_", f"Kerf_{new}_")
+          s = re.sub(r"\bv(" + re.escape(old_app) + "|" + re.escape(old_lite) + r")\b", "v" + new, s)
+          old = f"{old_app} / Lite {old_lite}"
           page.write_bytes(s.encode("utf-8"))
           missing = [f for f in re.findall(r'href="(downloads/[^"]+)"', s) if not pathlib.Path(f).is_file()]
           if missing:

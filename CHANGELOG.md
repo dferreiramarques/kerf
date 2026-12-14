@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (Beta)
 
 Kerf (browser and desktop app):
 
-- Kerf opens with a sample already loaded: a voice saying "Hello World" (`samples/hello-world.wav`)
+- A pedalboard: drag a pedal by its name to change the order the sound goes through, × takes a pedal off the board and Add puts it back. The order is saved in the project; older projects keep the usual order.
+- Three new pedals from monco-fx: Green Ringer (octave-up fuzz), Valve Channel (valve mic preamp with console EQ) and Kappa Hybrid 60 (valve guitar preamp with a 12" cab). Each shows two controls; ⋯ opens all of them. They start off, so older projects sound the same.
+- The effects run on the monco-fx engine, compiled to WebAssembly. Comp, Bits, Drive and Reverb sound exactly as before.
+- Kerf opens with a sample already loaded: a voice saying "Hello World" (`samples/hello-world.wav`), in the desktop app too
+- Turning Reverb off or bypassing the rack brings the dry sound back to full level
+- The effects rack scrolls sideways when the pedals don't fit, so Bypass is always reachable
+- The tour describes the pedalboard and the real order of the chain
+
+Kerf Lite (VST3): rebuilt by CI, no functional changes.
 
 ## 0.1.1 (Beta)
 
