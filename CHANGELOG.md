@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 (Beta)
+
+Kerf Lite (VST3):
+
+- Kerf Lite tells you when a newer version is out: when its window opens it checks kerf.monco.io and, if there is a newer version, shows a notice in the header with a Download button (opens the download page) and Later (hides it until the next version). Without a network connection nothing is shown. Kerf Lite 0.2.2 and earlier never check, so update to 0.2.3 by hand once.
+
+Kerf (browser and desktop app): no functional changes.
+
 ## 0.2.2 (Beta)
 
 Kerf (browser and desktop app):
