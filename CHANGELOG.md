@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 (Beta)
+
+Kerf (browser and desktop app):
+
+- A new project's pedalboard starts with Comp and Reverb only. The other pedals come in through a "+" footswitch next to Bypass, which opens an "Add a pedal" dialog; a pedal you add is switched on. Older projects keep their pedals and order.
+- Comp, Drive, Bits and Reverb have the "⋯" button with all their controls, like the monco pedals, and new parameters: Comp gets Target and Output, Drive gets Tone, Shape (soft/hard) and Output, Bits gets Downsample and Output, and Reverb gets Size, Decay and Tone. At their defaults the sound is unchanged.
+- The Reverb respects its place on the pedalboard: its long tail now comes from the monco-fx engine (0.2.0) instead of a fixed reverb on the output, so pedals after it process the tail too. Exported slices include the tail, and an exported sequencer loop wraps it to the start. The tail is now mono before the pan.
+- The desktop app tells you when a newer version is out, with a link to the download page.
+
+Kerf Lite (VST3): rebuilt by CI, no functional changes.
+
 ## 0.2.1 (Beta)
 
 Kerf (browser and desktop app):

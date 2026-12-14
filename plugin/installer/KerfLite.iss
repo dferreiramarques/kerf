@@ -4,7 +4,7 @@
 ; Output lands in ..\..\downloads (the same folder the Tauri desktop-app installers use).
 
 #define MyAppName "Kerf Lite (Beta)"
-#define MyAppVersion "0.2.1"
+#define MyAppVersion "0.2.2"
 #define MyAppPublisher "Monco.io"
 #define MyAppURL "https://kerf.monco.io"
 #define MyVst3Name "Kerf Lite (Beta).vst3"
