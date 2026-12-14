@@ -13,10 +13,12 @@
   }
 
   // node_modules/@tauri-apps/api/core.js
+  var _Channel_instances;
   var _Channel_onmessage;
   var _Channel_nextMessageIndex;
   var _Channel_pendingMessages;
   var _Channel_messageEndIndex;
+  var _Channel_deliver;
   var _Resource_rid;
   var SERIALIZE_TO_IPC_FN = "__TAURI_TO_IPC_KEY__";
   function transformCallback(callback, once = false) {
@@ -24,6 +26,7 @@
   }
   var Channel = class {
     constructor(onmessage) {
+      _Channel_instances.add(this);
       _Channel_onmessage.set(this, void 0);
       _Channel_nextMessageIndex.set(this, 0);
       _Channel_pendingMessages.set(this, []);
@@ -42,11 +45,11 @@
         }
         const message = rawMessage.message;
         if (index == __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")) {
-          __classPrivateFieldGet(this, _Channel_onmessage, "f").call(this, message);
+          __classPrivateFieldGet(this, _Channel_instances, "m", _Channel_deliver).call(this, message);
           __classPrivateFieldSet(this, _Channel_nextMessageIndex, __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") + 1, "f");
           while (__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") in __classPrivateFieldGet(this, _Channel_pendingMessages, "f")) {
             const message2 = __classPrivateFieldGet(this, _Channel_pendingMessages, "f")[__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")];
-            __classPrivateFieldGet(this, _Channel_onmessage, "f").call(this, message2);
+            __classPrivateFieldGet(this, _Channel_instances, "m", _Channel_deliver).call(this, message2);
             delete __classPrivateFieldGet(this, _Channel_pendingMessages, "f")[__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")];
             __classPrivateFieldSet(this, _Channel_nextMessageIndex, __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") + 1, "f");
           }
@@ -61,13 +64,28 @@
     cleanupCallback() {
       window.__TAURI_INTERNALS__.unregisterCallback(this.id);
     }
+    /**
+     * The handler called for every message sent by the Rust side of this channel.
+     *
+     * Assigning a new handler replaces the previous one; messages that arrived
+     * before a handler was set are not replayed, so set it (or pass it to the
+     * constructor) before sending the channel to the backend.
+     */
     set onmessage(handler) {
       __classPrivateFieldSet(this, _Channel_onmessage, handler, "f");
     }
     get onmessage() {
       return __classPrivateFieldGet(this, _Channel_onmessage, "f");
     }
-    [(_Channel_onmessage = /* @__PURE__ */ new WeakMap(), _Channel_nextMessageIndex = /* @__PURE__ */ new WeakMap(), _Channel_pendingMessages = /* @__PURE__ */ new WeakMap(), _Channel_messageEndIndex = /* @__PURE__ */ new WeakMap(), SERIALIZE_TO_IPC_FN)]() {
+    [(_Channel_onmessage = /* @__PURE__ */ new WeakMap(), _Channel_nextMessageIndex = /* @__PURE__ */ new WeakMap(), _Channel_pendingMessages = /* @__PURE__ */ new WeakMap(), _Channel_messageEndIndex = /* @__PURE__ */ new WeakMap(), _Channel_instances = /* @__PURE__ */ new WeakSet(), _Channel_deliver = function _Channel_deliver2(message) {
+      try {
+        __classPrivateFieldGet(this, _Channel_onmessage, "f").call(this, message);
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }, SERIALIZE_TO_IPC_FN)]() {
       return `__CHANNEL__:${this.id}`;
     }
     toJSON() {
@@ -88,14 +106,19 @@
     /**
      * Destroys and cleans up this resource from memory.
      * **You should not call any method on this object anymore and should drop any reference to it.**
+     *
+     * @remarks Uses the `core:resources:allow-close` permission, which is part of
+     * the `core:resources:default` permission set enabled by default.
      */
     async close() {
       return invoke("plugin:resources|close", {
         rid: this.rid
       });
     }
+    async [(_Resource_rid = /* @__PURE__ */ new WeakMap(), Symbol.asyncDispose)]() {
+      await this.close();
+    }
   };
-  _Resource_rid = /* @__PURE__ */ new WeakMap();
 
   // node_modules/@tauri-apps/plugin-dialog/dist-js/index.js
   async function open(options = {}) {
@@ -393,9 +416,18 @@
     }
   }
 
+  // node_modules/@tauri-apps/plugin-opener/dist-js/index.js
+  async function openUrl(url, openWith) {
+    await invoke("plugin:opener|open_url", {
+      url,
+      with: openWith
+    });
+  }
+
   // scripts/tauri-plugins-entry.js
   window.__TAURI_PLUGINS__ = {
     dialog: { open, save },
-    fs: { readFile, writeFile }
+    fs: { readFile, writeFile },
+    opener: { openUrl }
   };
 })();

@@ -1,7 +1,8 @@
 # Builds and publishes a release when a version tag (v0.1.1, ...) is pushed, on a GitHub-hosted
 # Windows runner: Kerf Lite's tests, the VST3 and its Inno Setup installer, the raw .vst3 zip and
 # the Tauri desktop app; then a GitHub release with those files, and a commit to main that adds
-# them to downloads/ and points index.html at them (kerf.monco.io serves main). Any failing step
+# them to downloads/, points index.html at them and bumps version.json (kerf.monco.io serves main;
+# the desktop app reads version.json to offer the update). Any failing step
 # stops the run before anything is published.
 name: Release
 
@@ -93,6 +94,9 @@ jobs:
           s = re.sub(r"\bv(" + re.escape(old_app) + "|" + re.escape(old_lite) + r")\b", "v" + new, s)
           old = f"{old_app} / Lite {old_lite}"
           page.write_bytes(s.encode("utf-8"))
+          # the desktop app reads this to tell its user a newer version is out
+          pathlib.Path("version.json").write_text(
+              '{\n  "version": "%s",\n  "download": "https://kerf.monco.io/#download"\n}\n' % new, encoding="utf-8", newline="\n")
           missing = [f for f in re.findall(r'href="(downloads/[^"]+)"', s) if not pathlib.Path(f).is_file()]
           if missing:
               raise SystemExit(f"index.html links to missing files: {missing}")
@@ -127,7 +131,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --depth=1 origin main
           git checkout -B main FETCH_HEAD
-          git add index.html downloads/KerfLite_"${VER}"_* downloads/Kerf_"${VER}"_*
+          git add index.html version.json downloads/KerfLite_"${VER}"_* downloads/Kerf_"${VER}"_*
           if git diff --cached --quiet; then echo "Nothing new to commit"; exit 0; fi
           git commit -m "Release $VER: desktop app and Kerf Lite installers"
           git push origin main

@@ -703,6 +703,29 @@
             box-shadow: var(--f-shadow2);
         }
 
+        /* Aviso de versão nova (só na app de desktop) */
+        .update-bar {
+            position: fixed;
+            right: var(--f-space-4);
+            bottom: var(--f-space-4);
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            gap: var(--f-space-2);
+            max-width: min(460px, calc(100vw - 32px));
+            padding: var(--f-space-2) var(--f-space-2) var(--f-space-2) var(--f-space-4);
+            background: var(--f-bg2);
+            border: 1px solid var(--f-stroke1);
+            border-radius: var(--f-r6);
+            box-shadow: var(--f-shadow4);
+            color: var(--f-fg2);
+            font-size: var(--f-text-sm);
+        }
+        .update-bar[hidden] { display: none; }
+        .update-bar strong { color: var(--f-fg1); font-weight: 600; }
+        .update-bar .update-text { flex: 1; }
+        .update-bar .btn { flex: none; }
+
         .btn.danger {
             color: var(--f-danger);
             border-color: var(--f-stroke1);
@@ -7146,6 +7169,70 @@
         // Dentro do wrapper Tauri (app desktop) não há necessidade de service worker —
         // os assets já vêm empacotados localmente. window.__TAURI_INTERNALS__ é injetado
         // pelo Tauri em qualquer configuração (com ou sem withGlobalTauri).
+        // === AVISO DE VERSÃO NOVA (app de desktop) ===
+        // A app de desktop leva o Kerf dentro do instalador e não se atualiza sozinha. Em cada arranque
+        // compara a sua versão com version.json no site (o workflow de release atualiza-o) e, se houver
+        // uma mais nova, mostra uma barra com o link para o download. "Later" esconde-a até sair outra.
+        const UPDATE_INFO_URL = 'https://kerf.monco.io/version.json';
+        const UPDATE_PAGE_URL = 'https://kerf.monco.io/#download';
+        const UPDATE_DISMISSED_KEY = 'kerf.updateDismissed';
+
+        function isNewerVersion(latest, current) {
+            const a = latest.split('.').map(Number), b = current.split('.').map(Number);
+            for (let i = 0; i < Math.max(a.length, b.length); i++) {
+                const x = a[i] || 0, y = b[i] || 0;
+                if (x !== y) return x > y;
+            }
+            return false;
+        }
+
+        function showUpdateBar(latest, current) {
+            const bar = document.createElement('div');
+            bar.className = 'update-bar';
+            bar.setAttribute('role', 'status');
+            bar.innerHTML = `<span class="update-text"><strong>Kerf ${escHtml(latest)}</strong> is available. You have ${escHtml(current)}.</span>
+                <button type="button" class="btn update-get">Download</button>
+                <button type="button" class="btn update-later">Later</button>`;
+            bar.querySelector('.update-get').addEventListener('click', async () => {
+                try {
+                    await window.__TAURI_PLUGINS__.opener.openUrl(UPDATE_PAGE_URL);   // abre no browser do sistema
+                } catch (err) {
+                    console.warn('Could not open the download page', err);
+                    alert(`Download Kerf ${latest} from ${UPDATE_PAGE_URL}`);
+                }
+            });
+            bar.querySelector('.update-later').addEventListener('click', () => {
+                try { localStorage.setItem(UPDATE_DISMISSED_KEY, latest); } catch (_) { /* modo privado */ }
+                bar.remove();
+            });
+            document.body.appendChild(bar);
+        }
+
+        async function checkForUpdate(currentVersion) {
+            try {
+                const ctl = new AbortController();
+                const timer = setTimeout(() => ctl.abort(), 8000);
+                const res = await fetch(UPDATE_INFO_URL, { cache: 'no-store', signal: ctl.signal });
+                clearTimeout(timer);
+                if (!res.ok) return;
+                const latest = String((await res.json()).version || '');
+                if (!/^\d+(\.\d+){0,3}$/.test(latest) || !isNewerVersion(latest, currentVersion)) return;
+                let dismissed = null;
+                try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch (_) { /* modo privado */ }
+                if (dismissed === latest) return;
+                showUpdateBar(latest, currentVersion);
+            } catch (_) {
+                // sem rede ou site em baixo: tenta outra vez no próximo arranque
+            }
+        }
+
+        if (kerfIsTauri && window.__TAURI__ && window.__TAURI__.app) {
+            // depois do arranque, para não competir com o carregamento do sample e do motor
+            setTimeout(() => {
+                window.__TAURI__.app.getVersion().then(checkForUpdate).catch(() => {});
+            }, 4000);
+        }
+
         // (kerfIsTauri já foi declarado mais acima, na secção NATIVE FILE I/O)
         if (!kerfIsTauri && 'serviceWorker' in navigator) {
             navigator.serviceWorker.register('service-worker.js', { scope: '/' })
