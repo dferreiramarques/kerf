@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 (Beta)
+
+Kerf (browser and desktop app):
+
+- The monco pedals run in the background (a Web Worker): with Green Ringer, Valve Channel or Kappa 60 on, playing a slice no longer waits for the engine. Kerf plays the last result for that slice (or the dry sound) while it is processed, then precomputes every slice. Chains with only Comp, Bits, Drive and Reverb, bypass and WAV export work as before.
+
+Kerf Lite (VST3): rebuilt by CI, no functional changes.
+
 ## 0.2.0 (Beta)
 
 Kerf (browser and desktop app):
