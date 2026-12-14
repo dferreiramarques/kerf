@@ -405,11 +405,69 @@
         .pedal.cream .pedal-title { color: #f5e6c8; }
         .pedal.cream .pedal-led { --led-color: #f59e0b; --led-bright: #fde68a; --led-glow: rgba(245, 158, 11, 0.8); }
 
-        /* Botão "todos os controlos" no canto de um pedal monco */
-        .pedal-more {
+        /* Pedalboard: × tira o pedal, o nome arrasta-se para mudar a ordem */
+        .pedal-remove {
             position: absolute;
             top: 5px;
             left: 16px;
+            width: 16px;
+            height: 14px;
+            padding: 0;
+            border-radius: var(--f-r4);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            background: rgba(0, 0, 0, 0.25);
+            color: rgba(255, 255, 255, 0.75);
+            font-size: 11px;
+            line-height: 11px;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .pedal-remove:hover { color: #ffffff; border-color: rgba(255, 255, 255, 0.5); }
+        .pedal-remove:focus-visible { outline: 2px solid var(--f-brand); outline-offset: 1px; }
+        .pedal[data-pedal-id] .pedal-title {
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            padding: 2px 6px;
+            border-radius: var(--f-r4);
+        }
+        .pedal[data-pedal-id] .pedal-title:focus-visible { outline: 2px solid var(--f-brand); outline-offset: 1px; }
+        .pedal.pedal-dragging { opacity: 0.6; }
+        .pedal.pedal-dragging .pedal-title { cursor: grabbing; }
+
+        /* Quadro "Add": os pedais que estão fora da pedalboard */
+        .pedal.pedal-add[hidden] { display: none; }
+        .pedal-add-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            width: 100%;
+            overflow-y: auto;
+        }
+        .pedal-add-item {
+            height: 22px;
+            padding: 0 6px;
+            border-radius: var(--f-r4);
+            border: 1px solid rgba(0, 0, 0, 0.5);
+            background: linear-gradient(180deg, #2a2f3a 0%, #1a1f2a 100%);
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 600;
+            font-family: inherit;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            cursor: pointer;
+        }
+        .pedal-add-item:hover { border-color: rgba(255, 255, 255, 0.4); }
+
+        /* Botão "todos os controlos" no canto de um pedal monco (ao lado do ×) */
+        .pedal-more {
+            position: absolute;
+            top: 5px;
+            left: 36px;
             height: 14px;
             padding: 0 5px;
             border-radius: var(--f-r4);
@@ -2399,7 +2457,17 @@
                     </div>
 
                     <!-- MASTER BYPASS PEDAL -->
-                    <div class="pedal grey" style="justify-content: center;">
+                    <!-- ADICIONAR: os pedais tirados da pedalboard (aparece só quando há algum) -->
+                    <div class="pedal grey pedal-add" id="addPedalTile" hidden>
+                        <div class="pedal-screw tl"></div>
+                        <div class="pedal-screw tr"></div>
+                        <div class="pedal-screw bl"></div>
+                        <div class="pedal-screw br"></div>
+                        <div class="pedal-title">Add</div>
+                        <div class="pedal-add-list" role="group" aria-label="Pedals to add"></div>
+                    </div>
+
+                    <div class="pedal grey" id="bypassPedal" style="justify-content: center;">
                         <div class="pedal-screw tl"></div>
                         <div class="pedal-screw tr"></div>
                         <div class="pedal-screw bl"></div>
@@ -2695,9 +2763,10 @@
         function updateReverbMix() {
             if (!reverbWetGainNode || !reverbDryGainNode) return;
             
-            // Se reverb está desabilidato, set wet gain to 0
-            if (!state.effects.reverb.enabled) {
+            // Reverb desligado, fora da pedalboard ou em bypass: sem wet e o dry por inteiro
+            if (!state.effects.reverb.enabled || state.effects.bypass || !effectsChain().includes('kerf.reverb')) {
                 reverbWetGainNode.gain.value = 0;
+                reverbDryGainNode.gain.value = 1;
                 return;
             }
             
@@ -2813,6 +2882,8 @@
                 reverb: { mode: 'short', mix: 0, enabled: true },
                 // pedais monco por id ('monco.kappa60', ...): { enabled, params: { idDoParam: valor } }
                 monco: {},
+                // ordem da cadeia = ordem no rack; um pedal fora da lista está fora da pedalboard
+                chain: ['kerf.comp', 'kerf.drive', 'kerf.bits', 'monco.greenringer', 'monco.valvechannel', 'monco.kappa60', 'kerf.reverb'],
                 bypass: false
             },
             // Recording
@@ -3151,13 +3222,8 @@
             state.effects.bypass = e.target.checked;
             document.querySelector('.effects-panel').style.opacity = e.target.checked ? '0.5' : '1';
             
-            // Se bypass está ON, desabilita o reverb (set wet gain to 0)
-            if (e.target.checked && reverbWetGainNode) {
-                reverbWetGainNode.gain.value = 0;
-            } else if (!e.target.checked && reverbWetGainNode) {
-                // Se bypass desligou, restaura o mix do reverb
-                updateReverbMix();
-            }
+            // O reverb em tempo real segue o bypass (ver updateReverbMix)
+            updateReverbMix();
             
             // Atualizar visual de todos os pedais quando bypass muda
             updateEffectsPedalLEDs();
@@ -3176,6 +3242,10 @@
             };
             
             // LEDs: se bypass está ON, todos os pedais ficam "off" visualmente
+            for (const [id, el] of Object.entries(moncoEls)) {
+                const st = state.effects.monco && state.effects.monco[id];
+                el.querySelector('.pedal-led').classList.toggle('on', !isBypassed && !!(st && st.enabled));
+            }
             Object.entries(toggleMap).forEach(([ledId, effectName]) => {
                 const led = document.getElementById(ledId);
                 if (led) {
@@ -3964,13 +4034,22 @@
         // github.com/dferreiramarques/monco-fx). Os pedais kerf.* são o porte exato das funções
         // apply* abaixo, que ficam como fallback se o motor não carregar.
         const moncoFx = { module: null, catalog: null, pedals: {}, ptr: 0, cap: 0 };
-        const MONCO_FX_CHAIN = [   // mesma ordem que o fallback em JS
-            ['compressor', 'kerf.comp',   fx => [fx.ratio, fx.mix]],
-            ['overdrive',  'kerf.drive',  fx => [fx.drive, fx.mix]],
-            ['decimator',  'kerf.bits',   fx => [fx.bits, fx.mix]],
+        const moncoEls = {};   // id → elemento do pedal monco no rack (também quando está fora da pedalboard)
+        // Os pedais do Kerf: chave no estado, elemento no rack e parâmetros para o motor
+        const KERF_PEDALS = {
+            'kerf.comp':   { key: 'compressor', el: 'compPedal',   name: 'Comp',   params: fx => [fx.ratio, fx.mix] },
+            'kerf.drive':  { key: 'overdrive',  el: 'overPedal',   name: 'Drive',  params: fx => [fx.drive, fx.mix] },
+            'kerf.bits':   { key: 'decimator',  el: 'decimPedal',  name: 'Bits',   params: fx => [fx.bits, fx.mix] },
             // o estado guarda o mix do reverb em 0..50; o pedal recebe o knob 0..100
-            ['reverb',     'kerf.reverb', fx => [fx.mode === 'long' ? 1 : 0, fx.mix * 2]],
-        ];
+            'kerf.reverb': { key: 'reverb',     el: 'reverbPedal', name: 'Reverb', params: fx => [fx.mode === 'long' ? 1 : 0, fx.mix * 2] },
+        };
+        const DEFAULT_CHAIN = ['kerf.comp', 'kerf.drive', 'kerf.bits', 'monco.greenringer', 'monco.valvechannel', 'monco.kappa60', 'kerf.reverb'];
+
+        // A cadeia em uso (projetos antigos não a têm: ficam com a ordem de sempre)
+        function effectsChain() {
+            if (!Array.isArray(state.effects.chain)) state.effects.chain = DEFAULT_CHAIN.slice();
+            return state.effects.chain;
+        }
 
         function initMoncoFx() {
             if (typeof MoncoFX !== 'function') { console.warn('monco-fx engine not loaded; using JS effects'); return; }
@@ -4059,9 +4138,7 @@
         }
 
         function renderMoncoPedals() {
-            const before = document.getElementById('reverbPedal');
-            if (!before) return;
-            document.querySelectorAll('.pedal[data-mfx]').forEach(el => el.remove());
+            for (const id of Object.keys(moncoEls)) { moncoEls[id].remove(); delete moncoEls[id]; }
             for (const def of moncoPedalDefs()) {
                 const st = moncoPedalState(def);
                 const visible = def.params.filter(q => !q.hidden);
@@ -4074,11 +4151,11 @@
                 el.innerHTML = `
                     <div class="pedal-screw tl"></div><div class="pedal-screw tr"></div>
                     <div class="pedal-screw bl"></div><div class="pedal-screw br"></div>
-                    <button type="button" class="pedal-more" aria-label="All ${escHtml(def.fullName)} controls">⋯</button>
+                    <button type="button" class="pedal-more" aria-label="All ${escHtml(def.fullName)} controls" title="All controls">⋯</button>
                     <div class="pedal-led${st.enabled ? ' on' : ''}" role="switch" aria-checked="${st.enabled}" aria-label="${escHtml(def.fullName)} on/off"></div>
                     <div class="pedal-title">${escHtml(def.name)}</div>
                     <div class="pedal-knobs">${main.map(q => moncoControlHtml(def, q, st.params[q.id], 'rack')).join('')}</div>`;
-                before.parentNode.insertBefore(el, before);
+                moncoEls[def.id] = el;
                 el.querySelector('.pedal-led').addEventListener('click', (e) => {
                     if (state.effects.bypass) return;   // como os outros pedais
                     st.enabled = !st.enabled;
@@ -4087,17 +4164,19 @@
                 });
                 el.querySelector('.pedal-more').addEventListener('click', () => openMoncoEditor(def));
                 bindMoncoControls(el, def);
+                decoratePedal(el, def.id, def.fullName);
             }
+            layoutRack();
         }
 
         // Depois de carregar um projeto: LEDs, knobs e valores do rack a partir do estado.
         function refreshMoncoPedals() {
             for (const def of moncoPedalDefs()) {
-                const el = document.querySelector(`.pedal[data-mfx="${def.id}"]`);
+                const el = moncoEls[def.id];
                 if (!el) continue;
                 const st = moncoPedalState(def);
                 const led = el.querySelector('.pedal-led');
-                led.classList.toggle('on', st.enabled);
+                led.classList.toggle('on', st.enabled && !state.effects.bypass);
                 led.setAttribute('aria-checked', String(st.enabled));
                 syncMoncoRack(def, el, st);
             }
@@ -4127,13 +4206,149 @@
                 <div class="mfx-desc">${escHtml(def.description)}</div>
                 <div class="pedal-knobs">${visible.map(q => moncoControlHtml(def, q, st.params[q.id], 'ed')).join('')}</div>
             </div>`;
-            const rack = document.querySelector(`.pedal[data-mfx="${def.id}"]`);
+            const rack = moncoEls[def.id];
             bindMoncoControls(dlg, def, () => { if (rack) syncMoncoRack(def, rack, st); });
             dlg.querySelector('.mfx-close').addEventListener('click', () => dlg.close());
             dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };   // clique fora do pedal
             dlg.showModal();
         }
 
+        // ---- Pedalboard: ordem, tirar (×) e pôr (+) ----
+        // A ordem no rack é a ordem da cadeia. Arrastar pelo nome muda a ordem (setas no teclado também);
+        // × tira o pedal da pedalboard, sem perder os valores; o quadro "Add" volta a pô-lo no fim.
+        const kerfEls = {};
+        function pedalEl(id) {
+            if (KERF_PEDALS[id]) return kerfEls[id] || (kerfEls[id] = document.getElementById(KERF_PEDALS[id].el));
+            return moncoEls[id] || null;
+        }
+        function pedalName(id) {
+            if (KERF_PEDALS[id]) return KERF_PEDALS[id].name;
+            const def = moncoPedalDefs().find(d => d.id === id);
+            return def ? def.fullName : id;
+        }
+        const knownPedalIds = () => [...Object.keys(KERF_PEDALS), ...moncoPedalDefs().map(d => d.id)];
+
+        function layoutRack() {
+            const addTile = document.getElementById('addPedalTile');
+            if (!addTile) return;
+            const chain = effectsChain();
+            for (const id of knownPedalIds()) {
+                const el = pedalEl(id);
+                if (el && !chain.includes(id)) el.remove();
+            }
+            for (const id of chain) {
+                const el = pedalEl(id);
+                if (el) addTile.parentNode.insertBefore(el, addTile);
+            }
+            const out = knownPedalIds().filter(id => !chain.includes(id) && pedalEl(id));
+            const list = addTile.querySelector('.pedal-add-list');
+            list.innerHTML = out.map(id => `<button type="button" class="pedal-add-item" data-id="${escHtml(id)}">+ ${escHtml(pedalName(id))}</button>`).join('');
+            list.querySelectorAll('.pedal-add-item').forEach(b => b.addEventListener('click', () => addToChain(b.dataset.id)));
+            addTile.hidden = out.length === 0;
+            updateReverbMix();
+        }
+
+        function addToChain(id) {
+            const chain = effectsChain();
+            if (!chain.includes(id)) chain.push(id);
+            layoutRack();
+            const el = pedalEl(id);
+            if (el) { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); el.querySelector('.pedal-title').focus({ preventScroll: true }); }
+        }
+
+        function removeFromChain(id) {
+            state.effects.chain = effectsChain().filter(x => x !== id);
+            layoutRack();
+        }
+
+        function moveInChain(id, delta) {
+            const chain = effectsChain(), i = chain.indexOf(id), j = i + delta;
+            if (i < 0 || j < 0 || j >= chain.length) return;
+            [chain[i], chain[j]] = [chain[j], chain[i]];
+            layoutRack();
+        }
+
+        // Nova ordem a partir do rack; ids da cadeia sem pedal visível (motor por carregar) ficam no fim
+        function commitChainFromRack() {
+            const ids = [...document.querySelectorAll('.effects-panel > .pedal[data-pedal-id]')].map(el => el.dataset.pedalId);
+            const rest = effectsChain().filter(id => !ids.includes(id));
+            state.effects.chain = [...ids, ...rest];
+            layoutRack();
+        }
+
+        // × no canto e nome que se arrasta, para um pedal do rack
+        function decoratePedal(el, id, label) {
+            el.dataset.pedalId = id;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'pedal-remove';
+            remove.textContent = '×';
+            remove.title = 'Remove from the pedalboard';
+            remove.setAttribute('aria-label', `Remove ${label} from the pedalboard`);
+            remove.addEventListener('click', () => removeFromChain(id));
+            el.insertBefore(remove, el.firstChild);
+
+            const handle = el.querySelector('.pedal-title');
+            handle.tabIndex = 0;
+            handle.title = 'Drag to move';
+            handle.setAttribute('aria-label', `${label}: drag, or use the arrow keys, to move it in the chain`);
+            handle.addEventListener('keydown', (e) => {
+                const delta = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+                if (!delta) return;
+                e.preventDefault();
+                e.stopPropagation();   // não chega aos atalhos globais
+                moveInChain(id, delta);
+                handle.focus();
+            });
+
+            // O gesto é seguido no document: mover o pedal no DOM tira o pointer capture
+            let drag = null;
+            handle.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || drag) return;
+                drag = { x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId };
+                document.addEventListener('pointermove', onMove);
+                document.addEventListener('pointerup', end);
+                document.addEventListener('pointercancel', end);
+                e.preventDefault();
+            });
+            // põe o pedal antes ou depois do pedal que está debaixo do ponteiro
+            const placeAt = (e) => {
+                if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+                drag.moved = true;
+                el.classList.add('pedal-dragging');
+                const panel = el.parentNode;
+                const pr = panel.getBoundingClientRect();   // rack com scroll: anda sozinho perto das pontas
+                if (e.clientX < pr.left + 40) panel.scrollLeft -= 12;
+                else if (e.clientX > pr.right - 40) panel.scrollLeft += 12;
+                for (const other of panel.querySelectorAll('.pedal[data-pedal-id]')) {
+                    if (other === el) continue;
+                    const r = other.getBoundingClientRect();
+                    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+                    const after = e.clientX > r.left + r.width / 2;
+                    const ref = after ? other.nextSibling : other;
+                    if (ref !== el && ref !== el.nextSibling) panel.insertBefore(el, ref);
+                    break;
+                }
+            };
+            const onMove = (e) => { if (drag && e.pointerId === drag.pointerId) placeAt(e); };
+            function end(e) {
+                if (!drag || e.pointerId !== drag.pointerId) return;
+                document.removeEventListener('pointermove', onMove);
+                document.removeEventListener('pointerup', end);
+                document.removeEventListener('pointercancel', end);
+                if (e.type === 'pointerup') placeAt(e);   // um gesto rápido pode não ter tido pointermove até aqui
+                const moved = drag.moved;
+                drag = null;
+                el.classList.remove('pedal-dragging');
+                if (moved) commitChainFromRack();
+            }
+        }
+
+        for (const [id, info] of Object.entries(KERF_PEDALS)) {
+            const el = pedalEl(id);
+            if (el) decoratePedal(el, id, info.name);
+        }
+        layoutRack();
         initMoncoFx();
 
         function moncoFxPedal(id, sampleRate) {
@@ -4159,19 +4374,19 @@
             if (!m) return null;
             const n = audioData.length;
             if (n === 0) return new Float32Array(0);
-            const steps = [];   // [id, [[índice do parâmetro, valor], ...]]
-            for (const [key, id, params] of MONCO_FX_CHAIN) {
-                if (key === 'reverb') {   // os pedais monco entram antes do Reverb
-                    for (const def of moncoPedalDefs()) {
-                        const st = state.effects.monco && state.effects.monco[def.id];
-                        if (!st || !st.enabled) continue;
-                        moncoPedalState(def);
-                        steps.push([def.id, def.params.map((q, i) => [i, st.params[q.id]]).filter(([i]) => !def.params[i].hidden)]);
-                    }
+            const steps = [];   // [id, [[índice do parâmetro, valor], ...]], pela ordem da cadeia
+            for (const id of effectsChain()) {
+                const kerf = KERF_PEDALS[id];
+                if (kerf) {
+                    const fx = state.effects[kerf.key];
+                    if (fx.enabled && fx.mix > 0) steps.push([id, kerf.params(fx).map((v, i) => [i, v])]);
+                    continue;
                 }
-                const fx = state.effects[key];
-                if (!fx.enabled || !(fx.mix > 0)) continue;
-                steps.push([id, params(fx).map((v, i) => [i, v])]);
+                const def = moncoPedalDefs().find(d => d.id === id);
+                const st = state.effects.monco && state.effects.monco[id];
+                if (!def || !st || !st.enabled) continue;
+                moncoPedalState(def);
+                steps.push([id, def.params.map((q, i) => [i, st.params[q.id]]).filter(([i]) => !def.params[i].hidden)]);
             }
             const handles = [];
             for (const [id, values] of steps) {
@@ -4200,28 +4415,15 @@
             const viaEngine = applyEffectsMoncoFx(audioData, state.audioBuffer.sampleRate);
             if (viaEngine) return viaEngine;
 
+            // Sem motor: só os pedais do Kerf, pela ordem da cadeia
             let data = [...audioData];
-
-            // 1. Compressor (primeiro na chain)
-            if (state.effects.compressor.enabled && state.effects.compressor.mix > 0) {
-                data = applyCompressor(data, state.effects.compressor.ratio, state.effects.compressor.mix);
+            const fx = state.effects;
+            for (const id of effectsChain()) {
+                if (id === 'kerf.comp' && fx.compressor.enabled && fx.compressor.mix > 0) data = applyCompressor(data, fx.compressor.ratio, fx.compressor.mix);
+                else if (id === 'kerf.drive' && fx.overdrive.enabled && fx.overdrive.mix > 0) data = applyOverdrive(data, fx.overdrive.drive, fx.overdrive.mix);
+                else if (id === 'kerf.bits' && fx.decimator.enabled && fx.decimator.mix > 0) data = applyDecimator(data, fx.decimator.bits, fx.decimator.mix);
+                else if (id === 'kerf.reverb' && fx.reverb.enabled && fx.reverb.mix > 0) data = applyReverb(data, fx.reverb.mode, fx.reverb.mix);
             }
-
-            // 2. Overdrive
-            if (state.effects.overdrive.enabled && state.effects.overdrive.mix > 0) {
-                data = applyOverdrive(data, state.effects.overdrive.drive, state.effects.overdrive.mix);
-            }
-
-            // 3. Decimator
-            if (state.effects.decimator.enabled && state.effects.decimator.mix > 0) {
-                data = applyDecimator(data, state.effects.decimator.bits, state.effects.decimator.mix);
-            }
-
-            // 4. Reverb
-            if (state.effects.reverb.enabled && state.effects.reverb.mix > 0) {
-                data = applyReverb(data, state.effects.reverb.mode, state.effects.reverb.mix);
-            }
-
             return data;
         }
 
@@ -6096,6 +6298,10 @@
                 decimator: { bits: int(obj(e.decimator).bits, 2, 16, 16), mix: int(obj(e.decimator).mix, 0, 100, 0), enabled: bool(obj(e.decimator).enabled, true) },
                 reverb: { mode: oneOf(obj(e.reverb).mode, ['short', 'long'], 'short'), mix: num(obj(e.reverb).mix, 0, 50, 0), enabled: bool(obj(e.reverb).enabled, true) },
                 monco: {},
+                // ordem da cadeia: ids conhecidos no formato, sem repetidos; sem lista fica a ordem de sempre
+                chain: Array.isArray(e.chain)
+                    ? [...new Set(e.chain.filter(id => typeof id === 'string' && /^(kerf|monco)\.[a-z0-9]{1,40}$/.test(id)))].slice(0, 32)
+                    : undefined,
                 bypass: bool(e.bypass, false)
             };
             // Pedais monco: ids e parâmetros só com letras/números; o motor limita os valores ao intervalo de cada um
@@ -6232,7 +6438,10 @@
                 document.getElementById('effectsBypass').checked = state.effects.bypass;
                 document.querySelector('.effects-panel').style.opacity = state.effects.bypass ? '0.5' : '1';
                 if (!state.effects.monco) state.effects.monco = {};   // projetos antigos
+                effectsChain();   // projetos antigos: a ordem de sempre
                 refreshMoncoPedals();
+                layoutRack();
+                updateEffectsPedalLEDs();
                 
                 updateSlicesList();
                 initSequencerGrid();
@@ -6954,10 +7163,10 @@
                     },
                     {
                         target: 'effects', place: 'top', title: 'Add some dirt',
-                        body: 'Pedals in series: <b>Comp → Drive → Bits</b>, then the monco pedals (<b>Ringer</b>, <b>Valve Ch</b>, <b>Kappa 60</b>) and <b>Reverb</b>. Drag a knob, or scroll over it, to turn it. The LED switches a pedal on or off, <b>⋯</b> opens all of a monco pedal\'s controls, and <b>Bypass</b> turns the whole rack off.',
+                        body: 'Your pedalboard: the sound goes through the pedals from left to right. Drag a pedal by its name to change the order, <b>×</b> takes it off the board and <b>Add</b> puts it back. Drag a knob, or scroll over it, to turn it. The LED switches a pedal on or off, <b>⋯</b> opens all of a monco pedal\'s controls, and <b>Bypass</b> turns the whole board off.',
                         m: {
                             target: 'mseg', place: 'bottom',
-                            body: 'Switch to <b>FX</b> for the pedals in series: <b>Comp → Drive → Bits</b>, then the monco pedals and <b>Reverb</b>. Drag a knob up or down to turn it. The LED switches a pedal on or off, <b>⋯</b> opens all of a monco pedal\'s controls, and <b>Bypass</b> turns the whole rack off.'
+                            body: 'Switch to <b>FX</b> for your pedalboard: the sound goes through the pedals in order. Drag a pedal by its name to move it, <b>×</b> takes it off and <b>Add</b> puts it back. Drag a knob up or down to turn it. The LED switches a pedal on or off, <b>⋯</b> opens all of a monco pedal\'s controls, and <b>Bypass</b> turns the whole board off.'
                         }
                     },
                     {
