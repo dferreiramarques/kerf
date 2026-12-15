@@ -390,6 +390,43 @@ namespace kerf::ui::usbfake
             return finish (d, endpoint, 0, &bytes);
         }
 
+        // The device takes the oldest write waiting on the endpoint: the transfer finishes and `got`
+        // receives what it carried. With errnoValue the write fails with -errnoValue instead (and
+        // `got` still says what it was). False when no write is waiting there.
+        bool accept (FakeDevice& d, Bytes& got, int endpoint = 0x01, int errnoValue = 0)
+        {
+            std::lock_guard<std::mutex> lock (mutex);
+
+            if (! d.connected || d.fd < 0)
+                return false;
+
+            for (auto it = d.pending.begin(); it != d.pending.end(); ++it)
+            {
+                usbdevfs_urb* urb = *it;
+
+                if (urb->endpoint != endpoint)
+                    continue;
+
+                const auto* data = static_cast<const uint8_t*> (urb->buffer);
+                got.assign (data, data + urb->buffer_length);
+                urb->status = -errnoValue;
+                urb->actual_length = errnoValue == 0 ? urb->buffer_length : 0;
+                d.pending.erase (it);
+                d.completed.push_back (urb);
+                signal (d, true);
+                return true;
+            }
+
+            return false;
+        }
+
+        // How many transfers are waiting on one endpoint.
+        int pendingOn (FakeDevice& d, int endpoint)
+        {
+            std::lock_guard<std::mutex> lock (mutex);
+            return (int) std::count_if (d.pending.begin(), d.pending.end(), [&] (const usbdevfs_urb* u) { return u->endpoint == endpoint; });
+        }
+
         // The oldest transfer waiting on the endpoint fails with -errnoValue.
         bool fail (FakeDevice& d, int errnoValue, int endpoint = 0x81)
         {

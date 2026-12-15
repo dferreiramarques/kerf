@@ -55,7 +55,7 @@ mkdir -p "$OUT"
 
 # Resona's own code, and the parts of Kerf it reuses (put in an archive, so only what is used is linked).
 mapfile -t RESONA < <(cd "$ROOT" && ls core/src/resona/*.cpp handheld/src/resona/*.cpp | grep -v '/resona_headless\.cpp$')
-mapfile -t KERF < <(cd "$ROOT" && ls core/src/*.cpp handheld/src/*.cpp | grep -v -E '/(main|main_headless|midi_input)\.cpp$')
+mapfile -t KERF < <(cd "$ROOT" && ls core/src/*.cpp handheld/src/*.cpp | grep -v -E '/(main|main_headless|midi_io)\.cpp$')
 
 compile_one() {   # compile_one <source relative to ROOT>   (uses ZIG TARGET FLAGS OBJDIR ROOT)
     local src="$1"

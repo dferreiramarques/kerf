@@ -283,13 +283,19 @@ On Linux the program reads raw MIDI devices (`/dev/snd/midiC*D*`, scanned every 
 keyboards can be plugged in at any time); `KERF_MIDI_DEVICE=path[:path]` adds extra sources. On
 Windows it uses WinMM.
 
+The same module (`MidiIo`) also writes MIDI: `send()` takes one complete message for one output
+or all of them, and `outputs()` lists them. On Linux a raw MIDI node is opened both ways when it can
+be, a USB device that Kerf uses directly (below) is written through the same claimed interface, and
+`KERF_MIDI_OUT=path[:path]` adds outputs. Windows has no output yet. Kerf itself sends nothing yet.
+
 Whether a handheld's kernel has the USB audio / MIDI driver depends on the firmware, and muOS
 2606.0 (Linux 4.9.170) has not: a USB MIDI keyboard is on the bus but has no `/dev/snd/midi*`. So,
 **for a class-compliant USB MIDI device that no kernel driver has taken, Kerf reads the device
-itself** (`src/usb_midi.h`, `src/usb_midi_io.h`, `src/midi_input.cpp`): it finds the MIDI Streaming interface in
+itself** (`src/usb_midi.h`, `src/usb_midi_io.h`, `src/midi_io.cpp`): it finds the MIDI Streaming interface in
 `/sys/bus/usb/devices/*/descriptors`, opens `/dev/bus/usb/<bus>/<device>` (making the node first if
 `/dev` lacks it), claims the interface, keeps two bulk (or interrupt) IN transfers queued on its
-input endpoint and decodes the 4-byte USB-MIDI packets, one parser per cable. It needs no driver, no
+input endpoint and decodes the 4-byte USB-MIDI packets, one parser per cable. Messages sent to the
+device are encoded into the same packets and written on its output endpoint. It needs no driver, no
 module and no change to the firmware, and it needs the permission to open the device node (a
 handheld's launcher runs as root). `usb_midi = 0` in `kerf.cfg` turns it off. `kerf-log.txt` has a
 line about every USB device it looked at and about each step it took with a MIDI one. Devices with a

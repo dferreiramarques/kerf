@@ -150,7 +150,7 @@ if(KERF_BUILD_HOST AND KERF_SDL2_TARGET)
     # WIN32 = no console window on Windows. The program has its own main() (SDL_MAIN_HANDLED).
     add_executable(kerf WIN32
         src/main.cpp
-        src/midi_input.cpp
+        src/midi_io.cpp
         src/usb_audio_input.cpp)
     target_link_libraries(kerf PRIVATE kerf_sdl_input)
     target_compile_options(kerf PRIVATE ${KERF_WARNINGS})
@@ -214,7 +214,7 @@ if(KERF_BUILD_TESTS)
 
     # The Linux side of it (usbfs), against a pretend kernel.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(kerf_usb_io_tests tests/test_usb_midi_io.cpp src/midi_input.cpp)
+        add_executable(kerf_usb_io_tests tests/test_usb_midi_io.cpp src/midi_io.cpp)
         target_link_libraries(kerf_usb_io_tests PRIVATE kerf_ui kerf_test_main)
         target_compile_options(kerf_usb_io_tests PRIVATE ${KERF_WARNINGS})
         add_test(NAME kerf_usb_io_tests COMMAND kerf_usb_io_tests)

@@ -2,11 +2,17 @@
 
 // USB MIDI without a kernel driver, the part that talks to the kernel (Linux only).
 //
-// A device is read through usbfs (/dev/bus/usb/<bus>/<device>), the way libusb does it: claim the
+// A device is used through usbfs (/dev/bus/usb/<bus>/<device>), the way libusb does it: claim the
 // MIDI Streaming interface, keep a couple of transfers ("URBs") queued on its input endpoint, and
 // when one has finished decode the packets in it and queue it again. usbfs says that a transfer
 // has finished by making the file "writable" (POLLOUT) and the finished transfer is then fetched
 // with REAPURBNDELAY.
+//
+// MIDI to the device goes the other way on the same claimed interface (an interface can be claimed
+// only once, so reading and writing share the port): queueMidi() encodes a message into USB-MIDI
+// packets and adds them to the port's queue, and pumpOut() hands the queue to the kernel in
+// transfers of at most one packet's size on the output endpoint, at most two at a time, in order.
+// A finished write is fetched like a finished read and frees its transfer for the next bytes.
 //
 // Everything that is a system call goes through UsbOs (usb_os.h), so that the tests can put a
 // pretend kernel in its place (tests/test_usb_midi_io.cpp). The descriptor parsing, the packet
@@ -18,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fcntl.h>
 #include <functional>
 #include <linux/usbdevice_fs.h>
@@ -50,12 +57,16 @@ namespace kerf::ui::usbmidi
     constexpr int kTransfersPerEndpoint = 2;   // one is read while the other is being decoded
     constexpr int kMaxErrorsInARow = 25;
     constexpr int kTransfersToLog = 6;         // the bytes of the first few are written to the log
+    constexpr int kWritesInFlight = 2;         // writes handed to the kernel at once (they finish in order)
+    constexpr size_t kMaxQueuedOut = 1u << 20; // bytes of packets waiting to be written; beyond it messages are dropped
 
     struct UsbRequest
     {
         std::vector<uint8_t> buffer;
         uint8_t endpoint = 0;
         uint8_t type = USBDEVFS_URB_TYPE_BULK;
+        bool out = false;                      // a write to the device (reads are queued again, writes are not)
+        bool busy = false;                     // a write the kernel has not finished yet
         usbdevfs_urb urb;                      // last: it ends in a zero-length array (isochronous packets, not used here)
     };
 
@@ -71,6 +82,15 @@ namespace kerf::ui::usbmidi
         int logged = 0;                        // transfers whose bytes were written to the log
         PacketDecoder decoder;
         std::vector<std::unique_ptr<UsbRequest>> requests;
+
+        // The output side; empty `writers` = the device takes no MIDI.
+        std::vector<std::unique_ptr<UsbRequest>> writers;
+        std::deque<uint8_t> outQueue;          // packets waiting for a free writer
+        size_t outChunk = 64;                  // bytes per write: the endpoint's packet size, whole packets only
+        unsigned long long sent = 0;           // messages queued
+        unsigned long long dropped = 0;        // messages thrown away (malformed, or the queue was full)
+
+        bool canSend() const noexcept { return ! writers.empty(); }
 
         UsbPort() = default;
         UsbPort (const UsbPort&) = delete;
@@ -154,6 +174,23 @@ namespace kerf::ui::usbmidi
 
         os.keepAwake (c.name);
 
+        if (! c.stream.outputs.empty())
+        {
+            const Endpoint& endpoint = c.stream.outputs.front();
+            const size_t packet = (size_t) (endpoint.maxPacket & 0x7FF);
+            port->outChunk = std::max<size_t> (4, (packet == 0 ? 64 : packet) / 4 * 4);
+
+            for (int copy = 0; copy < kWritesInFlight; ++copy)
+            {
+                auto request = std::make_unique<UsbRequest>();
+                request->endpoint = endpoint.address;
+                request->type = endpoint.transferType() == 3 ? USBDEVFS_URB_TYPE_INTERRUPT : USBDEVFS_URB_TYPE_BULK;
+                request->out = true;
+                request->buffer.assign (port->outChunk, 0);
+                port->writers.push_back (std::move (request));
+            }
+        }
+
         for (const auto& endpoint : c.stream.inputs)
         {
             for (int copy = 0; copy < kTransfersPerEndpoint; ++copy)
@@ -175,6 +212,69 @@ namespace kerf::ui::usbmidi
         }
 
         return port;
+    }
+
+    // Hands waiting packets to the kernel while a writer is free. False when the device is gone or
+    // has failed too often (port.why says which); a write the kernel would not take is tried again
+    // on the next call.
+    inline bool pumpOut (UsbPort& port)
+    {
+        for (auto& writer : port.writers)
+        {
+            if (port.dead || port.outQueue.empty())
+                break;
+
+            if (writer->busy)
+                continue;
+
+            const size_t n = std::min (port.outChunk, port.outQueue.size());
+            writer->buffer.resize (n);
+            std::copy (port.outQueue.begin(), port.outQueue.begin() + (std::ptrdiff_t) n, writer->buffer.begin());
+
+            if (! submitRequest (port, *writer))
+            {
+                const int err = errno;
+
+                if (err == ENODEV)
+                {
+                    port.dead = true;
+                    port.why = "unplugged";
+                }
+                else if (++port.errors > kMaxErrorsInARow)
+                {
+                    port.dead = true;
+                    port.why = "stopped: a write could not be queued (" + std::string (std::strerror (err)) + ")";
+                }
+
+                break;
+            }
+
+            writer->busy = true;
+            port.outQueue.erase (port.outQueue.begin(), port.outQueue.begin() + (std::ptrdiff_t) n);
+        }
+
+        return ! port.dead;
+    }
+
+    // Encodes one complete MIDI message (see encodeMessage) for `cable` and queues it to be written.
+    // False when the device takes no MIDI, has gone, or the message was dropped (malformed, or too
+    // much is already waiting: a device that stopped taking data must not eat all the memory).
+    inline bool queueMidi (UsbPort& port, const uint8_t* bytes, size_t size, int cable = 0)
+    {
+        if (! port.canSend() || port.dead)
+            return false;
+
+        std::vector<uint8_t> packets;
+
+        if (! encodeMessage (cable, bytes, size, packets) || port.outQueue.size() + packets.size() > kMaxQueuedOut)
+        {
+            ++port.dropped;
+            return false;
+        }
+
+        port.outQueue.insert (port.outQueue.end(), packets.begin(), packets.end());
+        ++port.sent;
+        return pumpOut (port);
     }
 
     // Handles the transfers that have finished: decodes them and queues them again. `revents` is
@@ -210,6 +310,39 @@ namespace kerf::ui::usbmidi
 
             auto* request = static_cast<UsbRequest*> (done->usercontext);
             const int status = done->status;
+
+            if (request->out)
+            {
+                // A write has finished: its transfer is free again. What it carried is not sent again
+                // when it failed (a late note is worse than a missing one).
+                request->busy = false;
+
+                if (status == 0)
+                {
+                    port.errors = 0;
+                }
+                else if (status == -ENODEV || status == -ESHUTDOWN)
+                {
+                    port.dead = true;
+                    port.why = "unplugged";
+                }
+                else if (status != -ENOENT && status != -ECONNRESET)
+                {
+                    if (++port.errors > kMaxErrorsInARow)
+                    {
+                        port.dead = true;
+                        port.why = "stopped: the writes kept failing (" + std::string (std::strerror (-status)) + ")";
+                    }
+
+                    if (status == -EPIPE)
+                    {
+                        unsigned int endpoint = request->endpoint;
+                        port.os->ioctl (port.fd, USBDEVFS_CLEAR_HALT, &endpoint);
+                    }
+                }
+
+                continue;
+            }
 
             if (status == 0)
             {
@@ -272,6 +405,9 @@ namespace kerf::ui::usbmidi
                 }
             }
         }
+
+        if (! port.dead)
+            pumpOut (port);
 
         return ! port.dead;
     }

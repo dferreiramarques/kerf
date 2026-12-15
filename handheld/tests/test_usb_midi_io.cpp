@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <deque>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -21,7 +23,7 @@
 
 #include "fake_usb_kernel.h"
 #include "midi.h"
-#include "midi_input.h"
+#include "midi_io.h"
 #include "minitest.h"
 #include "usb_fixtures.h"
 #include "usb_midi_io.h"
@@ -74,6 +76,32 @@ namespace
     }
 
     const Bytes noteOn { 0x09, 0x90, 0x3C, 0x64 };
+
+    // A synth with a MIDI input (the device's output endpoint 0x01) and, unless `listensOnly`, a MIDI
+    // output of its own.
+    Candidate synthCandidate (int outPacket = 64, bool listensOnly = false)
+    {
+        Candidate c = keyboardCandidate();
+        c.title = "Behringer TD-3";
+
+        if (listensOnly)
+            c.stream.inputs.clear();
+
+        Endpoint out;
+        out.address = 0x01;
+        out.attributes = 2;
+        out.maxPacket = (uint16_t) outPacket;
+        c.stream.outputs.push_back (out);
+        return c;
+    }
+
+    std::map<int, int> bothWays() { return { { 0x81, USBDEVFS_URB_TYPE_BULK }, { 0x01, USBDEVFS_URB_TYPE_BULK } }; }
+
+    bool queue (UsbPort& port, std::initializer_list<uint8_t> message)
+    {
+        const Bytes m (message);
+        return queueMidi (port, m.data(), m.size());
+    }
 }
 
 // ---------------------------------------------------------------------------------------- one device
@@ -415,15 +443,199 @@ KTEST (UsbIo, closing_it_releases_the_interface_and_the_file_once)
     EXPECT_EQ (kernel.callCount (device, "close"), 1);
 }
 
+// -------------------------------------------------------------------------------- writing to a device
+
+KTEST (UsbIo, a_message_is_encoded_and_written_on_the_output_endpoint)
+{
+    FakeKernel kernel;
+    Lines log;
+    Collected got;
+    auto& device = kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate(), kernel, log.logger());
+    EXPECT (port != nullptr && port->canSend());
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 0);       // nothing is written until there is something to write
+
+    EXPECT (queue (*port, { 0x90, 0x3C, 0x64 }));
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 1);
+    EXPECT_EQ (kernel.callCount (device, "submit 01 bulk 4"), 1);
+
+    Bytes written;
+    EXPECT (kernel.accept (device, written));
+    EXPECT (written == (Bytes { 0x09, 0x90, 0x3C, 0x64 }));
+    EXPECT (service (*port, got, log));
+    EXPECT (got.messages.empty());                        // a finished write is not something heard
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 0);
+    EXPECT_EQ (kernel.pendingOn (device, 0x81), 2);       // the reads are still waiting
+    EXPECT_EQ ((int) port->sent, 1);
+}
+
+KTEST (UsbIo, writes_go_out_in_order_two_at_a_time_in_pieces_of_one_packet)
+{
+    FakeKernel kernel;
+    Lines log;
+    Collected got;
+    auto& device = kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate (8), kernel, log.logger());     // 8 bytes: two USB-MIDI packets per write
+
+    for (int n = 0; n < 5; ++n)
+        EXPECT (queue (*port, { 0x90, (uint8_t) (0x30 + n), 0x40 }));
+
+    // The first two notes went out at once, one write each; the other three wait for a free write.
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 2);
+    EXPECT_EQ ((int) port->outQueue.size(), 12);
+
+    Bytes all, written;
+
+    while (kernel.accept (device, written))
+    {
+        EXPECT ((int) written.size() <= 8);
+        all.insert (all.end(), written.begin(), written.end());
+        EXPECT (service (*port, got, log));
+    }
+
+    EXPECT_EQ ((int) all.size(), 20);
+    EXPECT (port->outQueue.empty());
+
+    for (int n = 0; n < 5 && all.size() == 20; ++n)
+        EXPECT (Bytes (all.begin() + n * 4, all.begin() + n * 4 + 4) == (Bytes { 0x09, 0x90, (uint8_t) (0x30 + n), 0x40 }));
+}
+
+KTEST (UsbIo, sysex_goes_out_whole_across_several_writes)
+{
+    FakeKernel kernel;
+    Lines log;
+    Collected got;
+    auto& device = kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate (8), kernel, log.logger());
+
+    Bytes dump { 0xF0, 0x00, 0x20, 0x32 };
+    for (int i = 0; i < 40; ++i) dump.push_back ((uint8_t) i);
+    dump.push_back (0xF7);
+    EXPECT (queueMidi (*port, dump.data(), dump.size()));
+
+    Bytes all, written;
+
+    while (kernel.accept (device, written))
+    {
+        all.insert (all.end(), written.begin(), written.end());
+        service (*port, got, log);
+    }
+
+    Bytes expected;
+    EXPECT (encodeMessage (0, dump.data(), dump.size(), expected));
+    EXPECT (all == expected);
+}
+
+KTEST (UsbIo, a_device_without_an_output_or_a_malformed_message_takes_nothing)
+{
+    FakeKernel kernel;
+    Lines log;
+    auto& keyboardDevice = kernel.add (4, 2);
+    auto keys = openUsbPort (keyboardCandidate(), kernel, log.logger());
+    EXPECT (keys != nullptr && ! keys->canSend());
+    EXPECT (! queue (*keys, { 0x90, 0x3C, 0x64 }));
+    EXPECT_EQ (kernel.callCount (keyboardDevice, "submit 01"), 0);
+
+    auto& synthDevice = kernel.add (4, 3, bothWays());
+    auto synth = openUsbPort (synthCandidate(), kernel, log.logger());
+    EXPECT (! queue (*synth, { 0x90, 0x3C }));
+    EXPECT (! queue (*synth, { 0xF0, 0x01 }));
+    EXPECT_EQ ((int) synth->dropped, 2);
+    EXPECT_EQ (kernel.pendingOn (synthDevice, 0x01), 0);
+}
+
+KTEST (UsbIo, a_synth_that_only_listens_is_claimed_but_never_read)
+{
+    FakeKernel kernel;
+    Lines log;
+    auto& device = kernel.add (4, 2, { { 0x01, USBDEVFS_URB_TYPE_BULK } });
+    auto port = openUsbPort (synthCandidate (64, true), kernel, log.logger());
+    EXPECT (port != nullptr);
+    EXPECT (kernel.isClaimed (device, 1));
+    EXPECT_EQ (kernel.callCount (device, "submit"), 0);
+    EXPECT (queue (*port, { 0xB0, 0x07, 0x64 }));
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 1);
+}
+
+KTEST (UsbIo, a_failed_write_is_not_sent_again_and_a_stall_is_cleared)
+{
+    FakeKernel kernel;
+    Lines log;
+    Collected got;
+    auto& device = kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate(), kernel, log.logger());
+
+    EXPECT (queue (*port, { 0x90, 0x3C, 0x64 }));
+    Bytes written;
+    EXPECT (kernel.accept (device, written, 0x01, EPIPE));
+    EXPECT (service (*port, got, log));
+    EXPECT_EQ (kernel.callCount (device, "halt 01"), 1);
+    EXPECT_EQ (kernel.pendingOn (device, 0x01), 0);       // the note is not tried again
+
+    EXPECT (queue (*port, { 0x80, 0x3C, 0x00 }));
+    EXPECT (kernel.accept (device, written));
+    EXPECT (written == (Bytes { 0x08, 0x80, 0x3C, 0x00 }));
+}
+
+KTEST (UsbIo, writes_that_keep_failing_end_it_and_unplugging_ends_it_at_once)
+{
+    FakeKernel kernel;
+    Lines log;
+    Collected got;
+    auto& device = kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate(), kernel, log.logger());
+    Bytes written;
+    bool alive = true;
+
+    for (int n = 0; n < kMaxErrorsInARow + 1 && alive; ++n)
+    {
+        queue (*port, { 0x90, 0x3C, 0x64 });
+        EXPECT (kernel.accept (device, written, 0x01, EIO));
+        alive = service (*port, got, log);
+    }
+
+    EXPECT (! alive);
+    EXPECT (port->why.find ("the writes kept failing") != std::string::npos);
+    EXPECT (! queue (*port, { 0x90, 0x3C, 0x64 }));
+
+    auto& other = kernel.add (4, 3, bothWays());
+    Candidate c = synthCandidate();
+    c.device = 3;
+    auto second = openUsbPort (c, kernel, log.logger());
+    EXPECT (queue (*second, { 0x90, 0x3C, 0x64 }));
+    EXPECT (kernel.accept (other, written, 0x01, ENODEV));
+    EXPECT (! service (*second, got, log));
+    EXPECT (second->why == "unplugged");
+}
+
+KTEST (UsbIo, a_device_that_stopped_taking_data_does_not_eat_the_memory)
+{
+    FakeKernel kernel;
+    Lines log;
+    kernel.add (4, 2, bothWays());
+    auto port = openUsbPort (synthCandidate(), kernel, log.logger());
+
+    // Nothing is ever accepted: after the two writes in flight, the queue fills up to its cap.
+    int queued = 0;
+
+    while (queue (*port, { 0x90, 0x3C, 0x64 }))
+        ++queued;
+
+    EXPECT (port->outQueue.size() <= kMaxQueuedOut);
+    EXPECT (port->outQueue.size() + 4 > kMaxQueuedOut);
+    EXPECT_EQ ((int) port->dropped, 1);
+    EXPECT (queued > 200000);
+}
+
 // ----------------------------------------------------------------------------- the whole reader
 
 namespace
 {
-    // A MidiInput that looks at a pretend sysfs and a pretend kernel, with a short interval.
+    // A MidiIo that looks at a pretend sysfs and a pretend kernel, with a short interval.
     struct Rig
     {
         kerf::MidiInbox inbox;
-        MidiInput midi { inbox };
+        MidiIo midi { inbox };
         FakeKernel kernel;
         FakeSysfs sys;
         Lines log;
@@ -478,7 +690,7 @@ KTEST (UsbReader, finds_a_keyboard_plays_it_and_notices_when_it_is_unplugged)
     EXPECT (waitFor ([&] { return rig.midi.usbDirectCount() == 1; }));
     EXPECT (rig.midi.deviceCount() >= 1);
     EXPECT (rig.log.has ("usb 4-1 (0763:103b M-Audio Oxygen Pro Mini): interfaces (class.subclass) 1.1 1.3"));
-    EXPECT (rig.log.has ("MIDI interface 1, input endpoint 0x81 (64 bytes), no kernel driver: reading it directly"));
+    EXPECT (rig.log.has ("MIDI interface 1, input endpoint 0x81 (64 bytes), output endpoint 0x01 (64 bytes), no kernel driver: using it directly"));
     EXPECT (rig.log.has ("ready"));
     EXPECT_EQ (rig.kernel.openCount (device), 1);
 
@@ -629,6 +841,96 @@ KTEST (UsbReader, two_midi_devices_are_read_side_by_side)
     EXPECT (waitFor ([&] { return rig.midi.usbDirectCount() == 1; }));
     EXPECT (rig.send (second, { 0x09, 0x92, 0x41, 0x50 }));
     EXPECT (waitFor ([&] { return rig.midi.messageCount() == 3; }));
+}
+
+KTEST (UsbReader, sends_to_a_usb_synth_by_its_id_or_to_every_output)
+{
+    Rig rig;
+    auto& device = rig.kernel.add (4, 2, bothWays());
+    rig.plugIn (2);
+    EXPECT (! rig.midi.send ("", { 0x90, 0x3C, 0x64 }));          // not started
+
+    rig.midi.start();
+    EXPECT (waitFor ([&] { return rig.midi.outputCount() == 1; }));
+    const auto outs = rig.midi.outputs();
+    EXPECT (outs.size() == 1 && outs[0].id == "usb:4:2:1" && outs[0].usbDirect);
+    EXPECT (outs.size() == 1 && outs[0].name == "M-Audio Oxygen Pro Mini");
+
+    Bytes written;
+    EXPECT (rig.midi.send ("usb:4:2:1", { 0x90, 0x3C, 0x64 }));
+    EXPECT (waitFor ([&] { return rig.kernel.accept (device, written); }));
+    EXPECT (written == (Bytes { 0x09, 0x90, 0x3C, 0x64 }));
+
+    EXPECT (rig.midi.send ("", { 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 }));
+    EXPECT (waitFor ([&] { return rig.kernel.accept (device, written); }));
+    EXPECT (written == (Bytes { 0x04, 0xF0, 0x7E, 0x7F, 0x07, 0x06, 0x01, 0xF7 }));
+
+    EXPECT (! rig.midi.send ("usb:9:9:1", { 0x90, 0x3C, 0x64 }));  // no such output
+    EXPECT (! rig.midi.send ("", { 0x90, 0x3C }));                 // not a whole message
+    EXPECT_EQ ((int) rig.midi.sentCount(), 2);
+
+    // Reading goes on beside the writing.
+    EXPECT (rig.send (device, { 0x09, 0x90, 0x40, 0x7F }));
+    EXPECT (waitFor ([&] { return rig.midi.messageCount() == 1; }));
+
+    rig.kernel.unplug (device);
+    rig.sys.remove ("4-1");
+    EXPECT (waitFor ([&] { return rig.midi.outputCount() == 0; }));
+    EXPECT (! rig.midi.send ("usb:4:2:1", { 0x90, 0x3C, 0x64 }));
+
+    rig.midi.stop();
+    EXPECT (! rig.midi.send ("", { 0x90, 0x3C, 0x64 }));
+}
+
+KTEST (UsbReader, a_synth_that_only_listens_is_an_output_but_not_an_input)
+{
+    Rig rig;
+    Bytes body;
+    usbfixtures::append (body, usbfixtures::interfaceDescriptor (0, 0, 0, 1, 1));
+    usbfixtures::append (body, usbfixtures::interfaceDescriptor (1, 0, 1, 1, 3));
+    usbfixtures::append (body, usbfixtures::endpointDescriptor (0x01, 2, 64));
+    Bytes descriptors = usbfixtures::deviceDescriptor (1, 2);
+    usbfixtures::append (descriptors, usbfixtures::configurationDescriptor (1, body, 2));
+
+    auto& device = rig.kernel.add (4, 2, { { 0x01, USBDEVFS_URB_TYPE_BULK } });
+    rig.sys.device ("4-1", descriptors, 1, 4, 2, "Modal", "CRAFTsynth 2.0", "1234", "5678");
+    rig.midi.start();
+
+    EXPECT (waitFor ([&] { return rig.midi.outputCount() == 1; }));
+    EXPECT_EQ (rig.midi.deviceCount(), 0);
+    EXPECT_EQ (rig.midi.usbDirectCount(), 0);
+    EXPECT (rig.midi.send ("", { 0xB0, 0x07, 0x64 }));
+    Bytes written;
+    EXPECT (waitFor ([&] { return rig.kernel.accept (device, written); }));
+    EXPECT (written == (Bytes { 0x0B, 0xB0, 0x07, 0x64 }));
+}
+
+KTEST (UsbReader, an_extra_output_path_gets_the_raw_bytes)
+{
+    const std::string path = "/tmp/kerf-midi-out-" + std::to_string (::getpid()) + ".bin";
+    ::unlink (path.c_str());
+    { std::ofstream make (path); }
+    ::setenv ("KERF_MIDI_OUT", path.c_str(), 1);
+
+    {
+        Rig rig;
+        rig.midi.start();
+        EXPECT (waitFor ([&] { return rig.midi.outputCount() == 1; }));
+        const auto outs = rig.midi.outputs();
+        EXPECT (outs.size() == 1 && outs[0].id == path && ! outs[0].usbDirect);
+        EXPECT_EQ (rig.midi.deviceCount(), 0);                      // written to, not read
+
+        EXPECT (rig.midi.send (path, { 0x90, 0x3C, 0x64 }));
+        EXPECT (rig.midi.send ("", { 0xF8 }));
+        EXPECT (waitFor ([&] {
+            std::ifstream in (path, std::ios::binary);
+            const Bytes got ((std::istreambuf_iterator<char> (in)), std::istreambuf_iterator<char>());
+            return got == Bytes { 0x90, 0x3C, 0x64, 0xF8 };
+        }));
+    }
+
+    ::unsetenv ("KERF_MIDI_OUT");
+    ::unlink (path.c_str());
 }
 
 #endif // __linux__

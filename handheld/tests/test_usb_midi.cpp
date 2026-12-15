@@ -1,7 +1,7 @@
 // Tests for the USB MIDI reading that needs no operating system calls: descriptor parsing, the
 // 4-byte USB-MIDI packets, and the search for devices in a (fake) /sys/bus/usb/devices.
 // What happens after that - claiming the interface, queueing transfers - can only be tried on a
-// machine that has a USB MIDI device; it is in midi_input.cpp.
+// machine that has a USB MIDI device; it is in usb_midi_io.h and midi_io.cpp.
 
 #include <algorithm>
 #include <filesystem>
@@ -58,32 +58,50 @@ KTEST (UsbDescriptors, a_class_compliant_keyboard_has_one_midi_stream_with_one_i
     EXPECT (streams[0].inputs[0].isIn());
 }
 
-KTEST (UsbDescriptors, the_endpoint_list_skips_the_output_endpoint)
+KTEST (UsbDescriptors, inputs_and_outputs_are_listed_apart)
 {
     const auto streams = findMidiStreams (parse (keyboard())[0]);
     EXPECT_EQ ((int) streams[0].inputs.size(), 1);
+    EXPECT_EQ ((int) streams[0].outputs.size(), 1);
 
     for (const auto& e : streams[0].inputs)
         EXPECT (e.isIn());
+
+    EXPECT_EQ ((int) streams[0].outputs[0].address, 0x01);
+    EXPECT (! streams[0].outputs[0].isIn());
 }
 
-KTEST (UsbDescriptors, interrupt_inputs_count_but_isochronous_and_output_do_not)
+KTEST (UsbDescriptors, interrupt_inputs_count_isochronous_does_not_and_an_output_alone_is_a_stream)
 {
     Bytes interrupt = deviceDescriptor (1, 2);
     append (interrupt, configurationDescriptor (1, keyboardBody (1, 0x82, 3)));
     EXPECT_EQ ((int) findMidiStreams (parse (interrupt)[0]).size(), 1);
     EXPECT_EQ ((int) findMidiStreams (parse (interrupt)[0])[0].inputs[0].transferType(), 3);
 
+    // The isochronous input does not count; the bulk output next to it still makes a stream.
     Bytes isochronous = deviceDescriptor (1, 2);
     append (isochronous, configurationDescriptor (1, keyboardBody (1, 0x81, 1)));
-    EXPECT (findMidiStreams (parse (isochronous)[0]).empty());
+    const auto iso = findMidiStreams (parse (isochronous)[0]);
+    EXPECT_EQ ((int) iso.size(), 1);
+    EXPECT (iso.size() == 1 && iso[0].inputs.empty() && iso[0].outputs.size() == 1);
 
+    // A synth module that only listens.
     Bytes outputOnly;
     append (outputOnly, interfaceDescriptor (1, 0, 1, 1, 3));
     append (outputOnly, endpointDescriptor (0x01, 2, 64));
     Bytes device = deviceDescriptor (1, 2);
     append (device, configurationDescriptor (1, outputOnly, 1));
-    EXPECT (findMidiStreams (parse (device)[0]).empty());
+    const auto listening = findMidiStreams (parse (device)[0]);
+    EXPECT_EQ ((int) listening.size(), 1);
+    EXPECT (listening.size() == 1 && listening[0].inputs.empty() && listening[0].outputs.size() == 1);
+
+    // An isochronous output is not MIDI either.
+    Bytes isoOut;
+    append (isoOut, interfaceDescriptor (1, 0, 1, 1, 3));
+    append (isoOut, endpointDescriptor (0x01, 1, 64));
+    Bytes device2 = deviceDescriptor (1, 2);
+    append (device2, configurationDescriptor (1, isoOut, 1));
+    EXPECT (findMidiStreams (parse (device2)[0]).empty());
 }
 
 KTEST (UsbDescriptors, other_classes_are_not_midi)
@@ -316,6 +334,128 @@ KTEST (UsbMidiPackets, a_big_transfer_with_many_packets_is_decoded_completely)
     const auto out = decode (packets);
     EXPECT_EQ ((int) out.size(), 16);
     EXPECT_EQ (out[15].d1, 51);
+}
+
+// ------------------------------------------------------------------------- encoding packets
+
+namespace
+{
+    Bytes encode (std::initializer_list<uint8_t> message, int cable = 0)
+    {
+        const Bytes m (message);
+        Bytes out;
+        EXPECT (encodeMessage (cable, m.data(), m.size(), out));
+        return out;
+    }
+
+    bool rejected (std::initializer_list<uint8_t> message, int cable = 0)
+    {
+        const Bytes m (message);
+        Bytes out { 0xAA };
+        const bool ok = encodeMessage (cable, m.data(), m.size(), out);
+        return ! ok && out == Bytes { 0xAA };      // nothing appended
+    }
+}
+
+KTEST (UsbMidiEncode, channel_messages_take_their_code_index_from_the_status)
+{
+    EXPECT (encode ({ 0x90, 0x3C, 0x64 }) == (Bytes { 0x09, 0x90, 0x3C, 0x64 }));
+    EXPECT (encode ({ 0x83, 0x3C, 0x00 }) == (Bytes { 0x08, 0x83, 0x3C, 0x00 }));
+    EXPECT (encode ({ 0xB0, 0x4A, 0x7F }) == (Bytes { 0x0B, 0xB0, 0x4A, 0x7F }));
+    EXPECT (encode ({ 0xE5, 0x00, 0x40 }) == (Bytes { 0x0E, 0xE5, 0x00, 0x40 }));
+    EXPECT (encode ({ 0xC2, 0x05 }) == (Bytes { 0x0C, 0xC2, 0x05, 0x00 }));
+    EXPECT (encode ({ 0xD0, 0x30 }) == (Bytes { 0x0D, 0xD0, 0x30, 0x00 }));
+    EXPECT (encode ({ 0xA0, 0x3C, 0x20 }) == (Bytes { 0x0A, 0xA0, 0x3C, 0x20 }));
+}
+
+KTEST (UsbMidiEncode, the_cable_goes_in_the_high_nibble)
+{
+    EXPECT (encode ({ 0x90, 0x3C, 0x64 }, 1) == (Bytes { 0x19, 0x90, 0x3C, 0x64 }));
+    EXPECT (encode ({ 0xF8 }, 15) == (Bytes { 0xFF, 0xF8, 0x00, 0x00 }));
+    EXPECT (rejected ({ 0x90, 0x3C, 0x64 }, 16));
+    EXPECT (rejected ({ 0x90, 0x3C, 0x64 }, -1));
+}
+
+KTEST (UsbMidiEncode, system_messages_use_the_single_byte_and_common_code_indexes)
+{
+    EXPECT (encode ({ 0xF8 }) == (Bytes { 0x0F, 0xF8, 0x00, 0x00 }));      // clock
+    EXPECT (encode ({ 0xFA }) == (Bytes { 0x0F, 0xFA, 0x00, 0x00 }));      // start
+    EXPECT (encode ({ 0xFC }) == (Bytes { 0x0F, 0xFC, 0x00, 0x00 }));      // stop
+    EXPECT (encode ({ 0xF2, 0x10, 0x00 }) == (Bytes { 0x03, 0xF2, 0x10, 0x00 }));   // song position
+    EXPECT (encode ({ 0xF3, 0x02 }) == (Bytes { 0x02, 0xF3, 0x02, 0x00 }));         // song select
+    EXPECT (encode ({ 0xF1, 0x21 }) == (Bytes { 0x02, 0xF1, 0x21, 0x00 }));         // quarter frame
+    EXPECT (encode ({ 0xF6 }) == (Bytes { 0x05, 0xF6, 0x00, 0x00 }));               // tune request
+}
+
+KTEST (UsbMidiEncode, sysex_is_cut_into_threes_and_the_last_packet_says_how_it_ends)
+{
+    EXPECT (encode ({ 0xF0, 0xF7 }) == (Bytes { 0x06, 0xF0, 0xF7, 0x00 }));
+    EXPECT (encode ({ 0xF0, 0x01, 0xF7 }) == (Bytes { 0x07, 0xF0, 0x01, 0xF7 }));
+    EXPECT (encode ({ 0xF0, 0x01, 0x02, 0xF7 }) == (Bytes { 0x04, 0xF0, 0x01, 0x02, 0x05, 0xF7, 0x00, 0x00 }));
+    EXPECT (encode ({ 0xF0, 0x01, 0x02, 0x03, 0xF7 }) == (Bytes { 0x04, 0xF0, 0x01, 0x02, 0x06, 0x03, 0xF7, 0x00 }));
+    EXPECT (encode ({ 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 }) == (Bytes { 0x04, 0xF0, 0x7E, 0x7F, 0x07, 0x06, 0x01, 0xF7 }));
+    EXPECT (encode ({ 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 }, 2) == (Bytes { 0x24, 0xF0, 0x7E, 0x7F, 0x27, 0x06, 0x01, 0xF7 }));
+
+    // A long dump: every packet but the last goes on, and nothing is lost.
+    Bytes dump { 0xF0 };
+
+    for (int i = 0; i < 300; ++i)
+        dump.push_back ((uint8_t) (i & 0x7F));
+
+    dump.push_back (0xF7);
+    Bytes out;
+    EXPECT (encodeMessage (0, dump.data(), dump.size(), out));
+    EXPECT_EQ ((int) out.size(), (int) ((dump.size() + 2) / 3 * 4));
+    Bytes back;
+
+    for (size_t at = 0; at < out.size(); at += 4)
+    {
+        const bool last = at + 4 == out.size();
+        EXPECT_EQ ((int) (out[at] & 15), last ? 4 + (int) (dump.size() - at / 4 * 3) : 4);
+
+        for (int k = 0; k < packetBytes (out[at] & 15); ++k)
+            back.push_back (out[at + 1 + (size_t) k]);
+    }
+
+    EXPECT (back == dump);
+}
+
+KTEST (UsbMidiEncode, anything_but_one_well_formed_message_is_refused)
+{
+    EXPECT (rejected ({}));
+    EXPECT (rejected ({ 0x3C, 0x64 }));                     // data without a status
+    EXPECT (rejected ({ 0x90, 0x3C }));                     // too short
+    EXPECT (rejected ({ 0x90, 0x3C, 0x64, 0x3D }));         // too long (running status is not taken)
+    EXPECT (rejected ({ 0xC0, 0x05, 0x06 }));
+    EXPECT (rejected ({ 0x90, 0x3C, 0x90 }));               // a status where data belongs
+    EXPECT (rejected ({ 0xF0, 0x01, 0x02 }));               // SysEx without its end
+    EXPECT (rejected ({ 0xF0, 0x01, 0x90, 0xF7 }));         // a status inside SysEx
+    EXPECT (rejected ({ 0xF0 }));
+    EXPECT (rejected ({ 0xF7 }));                           // an end alone
+    EXPECT (rejected ({ 0xF4 }));                           // undefined
+    EXPECT (rejected ({ 0xFD }));
+    EXPECT (rejected ({ 0xF8, 0x00 }));
+    Bytes sink;
+    EXPECT (! encodeMessage (0, nullptr, 3, sink));
+    EXPECT (sink.empty());
+}
+
+KTEST (UsbMidiEncode, what_is_encoded_decodes_to_the_same_channel_messages)
+{
+    const std::vector<Bytes> messages { { 0x90, 0x3C, 0x64 }, { 0xC3, 0x07 }, { 0xF0, 0x01, 0x02, 0x03, 0x04, 0xF7 },
+                                        { 0xB1, 0x4A, 0x10 }, { 0xF8 }, { 0xE0, 0x7F, 0x7F }, { 0x80, 0x3C, 0x00 } };
+    Bytes packets;
+
+    for (const auto& m : messages)
+        EXPECT (encodeMessage (0, m.data(), m.size(), packets));
+
+    const auto out = decode (packets);
+    EXPECT_EQ ((int) out.size(), 5);   // SysEx and clock are not channel messages
+    EXPECT (out.size() == 5 && out[0].status == 0x90 && out[0].d1 == 0x3C && out[0].d2 == 0x64);
+    EXPECT (out.size() == 5 && out[1].status == 0xC3 && out[1].d1 == 0x07);
+    EXPECT (out.size() == 5 && out[2].status == 0xB1 && out[2].d1 == 0x4A && out[2].d2 == 0x10);
+    EXPECT (out.size() == 5 && out[3].status == 0xE0 && out[3].d2 == 0x7F);
+    EXPECT (out.size() == 5 && out[4].status == 0x80);
 }
 
 // ---------------------------------------------------------------------------------- sysfs search

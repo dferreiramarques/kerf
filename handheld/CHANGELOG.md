@@ -1,5 +1,23 @@
 # Changes
 
+## Unreleased
+
+- **MIDI out, also for USB devices without a kernel driver** (for the RG35XX H with muOS). The MIDI
+  module is now `MidiIo` (`src/midi_io.h`, `src/midi_io.cpp`, was `MidiInput`): besides reading, it
+  writes. `send (output, bytes)` queues one complete message (a channel message, a system message or
+  a whole SysEx) for one output or for all of them, `outputs()` lists what can be sent to. On a USB
+  MIDI device that Kerf already uses directly, the same claimed interface now also writes: the
+  message is encoded into USB-MIDI packets (`usbmidi::encodeMessage`; SysEx in packets of three
+  bytes) and handed to the kernel on the output endpoint in pieces of one packet, at most two at a
+  time and in order; a write that fails is not sent again, a stalled endpoint is cleared, and at most
+  1 MiB waits for a device that stopped taking data. Raw MIDI nodes are opened both ways when they
+  can be; `KERF_MIDI_OUT=path[:path]` adds outputs (a FIFO, a file). Windows has no output yet.
+- A USB MIDI interface with only an output (a synth module that only listens) is now picked up as an
+  output; it does not count as an input in "MIDI n".
+- Kerf itself sends nothing yet: this is the groundwork for sequencing external synths.
+- 17 new tests: 6 for the encoding (`test_usb_midi.cpp`), 11 for the writing through the pretend
+  kernel and the whole thread (`test_usb_midi_io.cpp`).
+
 ## 0.5.7
 
 - **Clear or copy a scene from the sequencer page, with a question first**: a tap on R2 asks "Copy

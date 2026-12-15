@@ -52,7 +52,7 @@
 #include "format.h"
 #include "idle_inhibit.h"
 #include "input.h"
-#include "midi_input.h"
+#include "midi_io.h"
 #include "path_util.h"
 #include "script_runner.h"
 #include "sdl_audio_input.h"
@@ -517,7 +517,7 @@ namespace
         if (input.hasPad())
             tracker.preferDevice (PadTracker::Source::gamepad);
 
-        MidiInput midi (engine->midiInbox());
+        MidiIo midi (engine->midiInbox());
         midi.setUsbDirect (cfg.usbMidi);
         midi.setLogger ([] (const std::string& line) { logText (line); });
 

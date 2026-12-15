@@ -9,10 +9,10 @@
 // This header holds the parts that need no operating system calls, so the tests can run
 // anywhere:
 //   - parsing the descriptors of a USB device,
-//   - finding its MIDI Streaming interfaces and their input endpoints,
-//   - decoding the 4-byte "USB-MIDI event packets" the device sends,
+//   - finding its MIDI Streaming interfaces and their input and output endpoints,
+//   - decoding the 4-byte "USB-MIDI event packets" the device sends, and encoding the ones it is sent,
 //   - looking for such devices in (a copy of) /sys/bus/usb/devices.
-// Claiming the interface and queueing the transfers is in midi_input.cpp (Linux only).
+// Claiming the interface and queueing the transfers is in usb_midi_io.h and midi_io.cpp (Linux only).
 
 #include <algorithm>
 #include <cstdint>
@@ -41,7 +41,9 @@ namespace kerf::ui::usbmidi
 
         bool isIn() const noexcept { return (address & 0x80) != 0; }
         int transferType() const noexcept { return attributes & 3; }
-        bool carriesMidi() const noexcept { return isIn() && (transferType() == 2 || transferType() == 3); }
+        bool bulkOrInterrupt() const noexcept { return transferType() == 2 || transferType() == 3; }
+        bool carriesMidi() const noexcept { return isIn() && bulkOrInterrupt(); }          // MIDI from the device
+        bool carriesMidiOut() const noexcept { return ! isIn() && bulkOrInterrupt(); }     // MIDI to the device
     };
 
     struct Interface            // one alternate setting of one interface
@@ -60,12 +62,15 @@ namespace kerf::ui::usbmidi
         std::vector<Interface> interfaces;
     };
 
-    // The input side of one MIDI Streaming interface (audio class 1, subclass 3).
+    // One MIDI Streaming interface (audio class 1, subclass 3): the endpoints that carry MIDI from
+    // the device (inputs) and to it (outputs). A keyboard may have only inputs, a synth module only
+    // outputs; most have both.
     struct Stream
     {
         int interfaceNumber = 0;
-        int alt = 0;                        // the alternate setting that has the input endpoints
+        int alt = 0;                        // the alternate setting that has the endpoints
         std::vector<Endpoint> inputs;
+        std::vector<Endpoint> outputs;
     };
 
     // Parses what the kernel shows as /sys/bus/usb/devices/<device>/descriptors: the 18-byte
@@ -127,14 +132,14 @@ namespace kerf::ui::usbmidi
         return all.empty() ? nullptr : &all.front();
     }
 
-    // Every MIDI Streaming interface that has an input endpoint. When an interface has several
-    // alternate settings the lowest one with an input endpoint is used (setting 0 is the
+    // Every MIDI Streaming interface that has an input or an output endpoint. When an interface has
+    // several alternate settings the lowest one with such an endpoint is used (setting 0 is the
     // classic MIDI 1.0 one; a later one may be MIDI 2.0).
     inline std::vector<Stream> findMidiStreams (const Configuration& cfg)
     {
-        auto hasInput = [] (const Interface& i)
+        auto hasMidi = [] (const Interface& i)
         {
-            return std::any_of (i.endpoints.begin(), i.endpoints.end(), [] (const Endpoint& e) { return e.carriesMidi(); });
+            return std::any_of (i.endpoints.begin(), i.endpoints.end(), [] (const Endpoint& e) { return e.carriesMidi() || e.carriesMidiOut(); });
         };
 
         std::vector<Stream> out;
@@ -149,7 +154,7 @@ namespace kerf::ui::usbmidi
             const Interface* best = nullptr;
 
             for (const auto& alt : cfg.interfaces)
-                if (alt.number == first.number && alt.cls == 1 && alt.sub == 3 && hasInput (alt) && (best == nullptr || alt.alt < best->alt))
+                if (alt.number == first.number && alt.cls == 1 && alt.sub == 3 && hasMidi (alt) && (best == nullptr || alt.alt < best->alt))
                     best = &alt;
 
             if (best == nullptr)
@@ -160,8 +165,12 @@ namespace kerf::ui::usbmidi
             s.alt = best->alt;
 
             for (const auto& e : best->endpoints)
+            {
                 if (e.carriesMidi())
                     s.inputs.push_back (e);
+                else if (e.carriesMidiOut())
+                    s.outputs.push_back (e);
+            }
 
             out.push_back (std::move (s));
         }
@@ -210,6 +219,87 @@ namespace kerf::ui::usbmidi
         kerf::MidiParser parsers_[16];
     };
 
+    // How many bytes a MIDI message that starts with `status` has, the status included; 0 for a
+    // byte that does not start a message of fixed length (SysEx, its end, data, undefined).
+    inline int messageLength (uint8_t status) noexcept
+    {
+        if (status < 0x80)
+            return 0;
+
+        if (status < 0xF0)
+            return (status & 0xE0) == 0xC0 ? 2 : 3;     // program change and channel pressure have one data byte
+
+        switch (status)
+        {
+            case 0xF1: case 0xF3: return 2;             // time code quarter frame, song select
+            case 0xF2: return 3;                        // song position
+            case 0xF6: case 0xF8: case 0xFA: case 0xFB: case 0xFC: case 0xFE: case 0xFF: return 1;
+            default: return 0;                          // F0 / F7 (SysEx) and the undefined F4 F5 F9 FD
+        }
+    }
+
+    // Turns one complete MIDI message into USB-MIDI event packets for `cable` and appends them to
+    // `out`. A SysEx message (F0 ... F7, data bytes only in between) is cut into packets of three
+    // bytes, the last one saying how many bytes it ends with. Returns false, and appends nothing,
+    // for anything that is not exactly one well-formed message.
+    inline bool encodeMessage (int cable, const uint8_t* bytes, size_t size, std::vector<uint8_t>& out)
+    {
+        if (bytes == nullptr || size == 0 || cable < 0 || cable > 15)
+            return false;
+
+        const uint8_t head = (uint8_t) (cable << 4);
+        const uint8_t status = bytes[0];
+
+        if (status == 0xF0)
+        {
+            if (size < 2 || bytes[size - 1] != 0xF7)
+                return false;
+
+            for (size_t i = 1; i + 1 < size; ++i)
+                if (bytes[i] >= 0x80)
+                    return false;
+
+            for (size_t at = 0; at < size; at += 3)
+            {
+                const size_t left = size - at;
+                const size_t n = std::min<size_t> (left, 3);
+                const bool last = left <= 3;
+                const uint8_t cin = last ? (uint8_t) (4 + n) : 4;    // 4: goes on; 5, 6, 7: ends with 1, 2, 3 bytes
+                out.push_back ((uint8_t) (head | cin));
+
+                for (size_t k = 0; k < 3; ++k)
+                    out.push_back (k < n ? bytes[at + k] : 0);
+            }
+
+            return true;
+        }
+
+        const int length = messageLength (status);
+
+        if (length == 0 || (size_t) length != size)
+            return false;
+
+        for (size_t i = 1; i < size; ++i)
+            if (bytes[i] >= 0x80)
+                return false;
+
+        uint8_t cin = 0;
+
+        if (status < 0xF0)
+            cin = (uint8_t) (status >> 4);              // channel messages: the code index is the status nibble
+        else if (status >= 0xF8)
+            cin = 0x0F;                                 // real time: one byte
+        else
+            cin = length == 1 ? 0x05 : (length == 2 ? 0x02 : 0x03);   // system common of 1, 2 or 3 bytes
+
+        out.push_back ((uint8_t) (head | cin));
+
+        for (int k = 0; k < 3; ++k)
+            out.push_back (k < length ? bytes[k] : 0);
+
+        return true;
+    }
+
     // ------------------------------------------------------------------------- finding devices
 
     struct Candidate
@@ -243,7 +333,7 @@ namespace kerf::ui::usbmidi
         int device = 0;
         std::string interfaces;     // "1.1 1.3": class.subclass of each interface, once each
         bool readable = true;       // false when the descriptors could not be read or understood
-        bool midi = false;          // has a MIDI Streaming interface with an input
+        bool midi = false;          // has a MIDI Streaming interface with an input or an output
 
         std::string key() const { return std::to_string (bus) + ":" + std::to_string (device); }
     };
