@@ -131,6 +131,8 @@
             --grid-color: #1e293b;
             --f-effects-bg: linear-gradient(180deg, #15191f 0%, #0a0d12 100%);
             --f-effects-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+            --f-rack-scroll-thumb: #b4b8c2;
+            --f-rack-scroll-track: #0a0d12;
         }
 
         [data-theme="light"] {
@@ -157,6 +159,8 @@
             --grid-color: var(--f-bg3);
             --f-effects-bg: linear-gradient(180deg, #f2f2f5 0%, #e2e2e7 100%);
             --f-effects-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.12);
+            --f-rack-scroll-thumb: #a3a3ab;
+            --f-rack-scroll-track: #e2e2e7;
         }
 
         body {
@@ -446,6 +450,15 @@
             letter-spacing: 0;
         }
         .pedal-footswitch.pedal-add-btn:focus-visible { outline: 2px solid var(--f-brand); outline-offset: 2px; }
+        /* sem pedais fora da pedalboard o + fica, esbatido, e o quadro diz porquê */
+        .pedal-footswitch.pedal-add-btn:disabled { opacity: 0.35; cursor: default; }
+        .pedal-add-note {
+            font-size: 10px;
+            line-height: 1.35;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.55);
+        }
+        .pedal-add-note[hidden] { display: none; }
         /* Modal "Add a pedal": cada pedal disponível é um mini pedal com a sua cor */
         .pedal-pick-grid {
             display: grid;
@@ -1233,6 +1246,8 @@
             min-height: 120px;
             overflow: visible;
             max-height: 180px;
+            /* a barra de scroll lateral do rack: só cores, por tema */
+            scrollbar-color: var(--f-rack-scroll-thumb) var(--f-rack-scroll-track);
         }
 
         .effect {
@@ -2487,14 +2502,15 @@
                     </div>
 
                     <!-- MASTER BYPASS PEDAL -->
-                    <!-- ADICIONAR: os pedais tirados da pedalboard (aparece só quando há algum) -->
-                    <div class="pedal grey pedal-add" id="addPedalTile" style="justify-content: center;" hidden>
+                    <!-- ADICIONAR: sempre no fim do rack; o + abre os pedais tirados da pedalboard -->
+                    <div class="pedal grey pedal-add" id="addPedalTile" style="justify-content: center;">
                         <div class="pedal-screw tl"></div>
                         <div class="pedal-screw tr"></div>
                         <div class="pedal-screw bl"></div>
                         <div class="pedal-screw br"></div>
                         <div class="pedal-title">Add</div>
                         <button type="button" class="pedal-footswitch pedal-add-btn" id="addPedalBtn" aria-haspopup="dialog" aria-label="Add a pedal" title="Add a pedal">+</button>
+                        <div class="pedal-add-note" id="addPedalNote" hidden>Every pedal is on the board</div>
                     </div>
 
                     <div class="pedal grey" id="bypassPedal" style="justify-content: center;">
@@ -4429,7 +4445,10 @@
                 const el = pedalEl(id);
                 if (el) addTile.parentNode.insertBefore(el, addTile);
             }
-            addTile.hidden = pedalsToAdd().length === 0;
+            // o quadro fica sempre; sem pedais fora o + desliga-se
+            const none = pedalsToAdd().length === 0;
+            document.getElementById('addPedalBtn').disabled = none;
+            document.getElementById('addPedalNote').hidden = !none;
         }
 
         // Os pedais fora da pedalboard, pela ordem do catálogo
