@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (Beta)
 
 Kerf (browser and desktop app):
 
 - The pedalboard's Add tile is always there: with every pedal on the board its + is dimmed and the tile says so.
 - The pedalboard's sideways scrollbar follows the theme: a light bar on a dark track in the dark theme.
+
+Kerf Lite (VST3): rebuilt by CI, no functional changes.
 
 ## 0.2.3 (Beta)
 
